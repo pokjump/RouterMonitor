@@ -117,6 +117,8 @@
   .limit-msg.err { color: var(--danger); }
   .tile.prio { margin: 10px 0; }
   .tile.prio .value { font-size: 15px; }
+  .prio-auto { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; margin-top: 10px; }
+  .prio-auto input { width: 20px; height: 20px; flex: none; margin: 0; }
 
   /* Tab bar */
   nav {
@@ -201,6 +203,7 @@
       <div class="tile prio">
         <div class="label">PRIORYTET (GRA W CHMURZE)</div>
         <div class="value" id="prio-title">–</div>
+        <div class="limit-current on" id="prio-state"></div>
         <div class="note">Pozostałe urządzenia razem dostają limit poniżej, a reszta łącza (ok. 38/6 Mb/s) zostaje dla urządzenia z priorytetem. Wybierz je przyciskiem „★ Priorytet” na liście.</div>
         <div class="limit-inputs">
           <label>↓ Pozostałe razem (Mb/s)<input id="prio-down" type="text" inputmode="decimal" value="15"></label>
@@ -210,6 +213,7 @@
           <button id="prio-save" class="btn primary">Zapisz</button>
           <button id="prio-off" class="btn">Wyłącz priorytet</button>
         </div>
+        <label class="prio-auto"><input id="prio-auto" type="checkbox" checked> Automatycznie – ograniczaj pozostałe tylko, gdy urządzenie z priorytetem jest w sieci (wyłącza się 3 min po jego zniknięciu)</label>
         <div class="limit-msg" id="prio-msg"></div>
       </div>
       <div id="limits" class="list"><div class="empty">Wczytywanie...</div></div>
@@ -522,8 +526,15 @@
   function renderPriority(p) {
     prioCurrent = p;
     $('prio-title').textContent = p
-      ? '★ ' + p.name + (p.online ? '' : ' (poza siecią)') + ' – pozostałe razem max ↓ ' + fmtMbps(p.othersDownKbps) + ' · ↑ ' + fmtMbps(p.othersUpKbps) + ' Mb/s'
+      ? '★ ' + p.name + ' – pozostałe razem max ↓ ' + fmtMbps(p.othersDownKbps) + ' · ↑ ' + fmtMbps(p.othersUpKbps) + ' Mb/s'
       : 'Brak – żadne urządzenie nie ma priorytetu.';
+    $('prio-state').textContent = !p ? ''
+      : p.active ? '● Aktywny – pozostałe urządzenia są teraz ograniczone.'
+      : p.online ? '◌ Włączanie w routerze...'
+      : p.auto ? '○ Czeka – urządzenie jest poza siecią, pozostałe działają bez ograniczeń.'
+      : '○ Czeka – włączy się, gdy urządzenie pojawi się w sieci.';
+    if (p) $('prio-auto').checked = p.auto;
+    $('prio-auto').disabled = prioBusy;
     if (p && !prioDirty) { $('prio-down').value = fmtMbps(p.othersDownKbps); $('prio-up').value = fmtMbps(p.othersUpKbps); }
     $('prio-actions').classList.toggle('hidden', !p);
     ['prio-down', 'prio-up', 'prio-save', 'prio-off'].forEach(id => $(id).disabled = prioBusy);
@@ -541,7 +552,7 @@
       const d = parseMbps($('prio-down').value), u = parseMbps($('prio-up').value);
       if (d.error || u.error) { setPrioMsg(d.error || u.error, true); return; }
       if (d.kbps == null || u.kbps == null) { setPrioMsg('Podaj obie prędkości dla pozostałych urządzeń (np. 15 i 3).', true); return; }
-      body = { mac, othersDownKbps: d.kbps, othersUpKbps: u.kbps };
+      body = { mac, othersDownKbps: d.kbps, othersUpKbps: u.kbps, auto: $('prio-auto').checked };
     }
     prioBusy = true;
     renderPriority(prioCurrent);
@@ -561,6 +572,19 @@
       } catch { renderPriority(prioCurrent); }
     }
   }
+
+  $('prio-auto').addEventListener('change', async () => {
+    if (!prioCurrent) return; // no priority yet: the box only sets the mode for the next one
+    const auto = $('prio-auto').checked;
+    try {
+      await api('/api/priority/auto', { method: 'POST', body: JSON.stringify({ auto }) });
+      setPrioMsg(auto ? 'Tryb automatyczny: ograniczenie tylko, gdy urządzenie jest w sieci.' : 'Priorytet działa cały czas.');
+      renderPriority(await api('/api/priority'));
+    } catch (err) {
+      if (err instanceof Unauthorized) return showLogin();
+      setPrioMsg('Błąd: ' + err.message, true);
+    }
+  });
 
   $('prio-save').addEventListener('click', () => { if (prioCurrent) changePriority(prioCurrent.mac); });
   $('prio-off').addEventListener('click', () => {
