@@ -7,12 +7,8 @@ namespace RouterMonitor.Wpf.Services;
 /// <summary>One row of the "Limity" view: an online device and/or a device that has a limit or priority.</summary>
 public sealed record RateLimitEntry(string Mac, string Name, string? IpAddress, bool IsOnline, int? DownloadKbps, int? UploadKbps, bool IsPriority);
 
-/// <summary>
-/// The priority device as shown in the UI. <see cref="IsActive"/>: the router currently holds the other
-/// devices back. <see cref="Auto"/>: only while the device is on the network.
-/// </summary>
-public sealed record PriorityInfo(string Mac, string Name, string? IpAddress, bool IsOnline, int OthersDownloadKbps, int OthersUploadKbps,
-    bool IsActive, bool Auto);
+/// <summary>The priority device as shown in the UI (name resolved from the device list).</summary>
+public sealed record PriorityInfo(string Mac, string Name, string? IpAddress, bool IsOnline, int? OthersDownloadKbps, int? OthersUploadKbps);
 
 /// <summary>
 /// Shared by the desktop window and the phone web view. Caches the router's speed limits and the
@@ -28,13 +24,7 @@ public sealed class RateLimitService
     private readonly object _stateLock = new();
 
     private IReadOnlyList<DeviceRateLimit>? _limits;
-    private DevicePriority? _priority;          // what the router holds
-    private PriorityConfig? _priorityConfig = PriorityConfig.Load(); // what the user chose
-    private DateTime _priorityLastSeen = DateTime.UtcNow;
-    private DateTime _priorityRetryAfter = DateTime.MinValue;
-
-    /// <summary>In auto mode, how long the device must be gone before the others are released (it can drop off Wi-Fi/standby briefly).</summary>
-    private static readonly TimeSpan AutoOfflineGrace = TimeSpan.FromMinutes(3);
+    private DevicePriority? _priority;
     private IReadOnlyList<NetworkDevice> _onlineDevices = [];
     private readonly Dictionary<string, string> _names = new(StringComparer.OrdinalIgnoreCase);
     private int _ipSyncRunning;
@@ -56,7 +46,7 @@ public sealed class RateLimitService
         lock (_stateLock)
         {
             var limits = (_limits ?? []).ToDictionary(l => l.Mac, StringComparer.OrdinalIgnoreCase);
-            var priorityMac = _priorityConfig?.Mac ?? _priority?.Mac;
+            var priorityMac = _priority?.Mac;
             bool IsPriority(string mac) => string.Equals(mac, priorityMac, StringComparison.OrdinalIgnoreCase);
             var rows = new List<RateLimitEntry>();
 
@@ -71,9 +61,9 @@ public sealed class RateLimitService
                 rows.Add(new RateLimitEntry(limit.Mac, _names.GetValueOrDefault(limit.Mac) ?? limit.Mac, limit.IpAddress, false,
                     limit.DownloadKbps, limit.UploadKbps, IsPriority(limit.Mac)));
 
-            if (priorityMac is not null && !rows.Any(r => r.IsPriority))
-                rows.Add(new RateLimitEntry(priorityMac, _names.GetValueOrDefault(priorityMac) ?? _priorityConfig?.Name ?? priorityMac,
-                    _priority?.IpAddress, false, null, null, true));
+            if (_priority is not null && !rows.Any(r => r.IsPriority))
+                rows.Add(new RateLimitEntry(_priority.Mac, _names.GetValueOrDefault(_priority.Mac) ?? _priority.Mac, _priority.IpAddress, false,
+                    null, null, true));
 
             return rows
                 .OrderByDescending(r => r.IsPriority)
@@ -87,32 +77,12 @@ public sealed class RateLimitService
     {
         lock (_stateLock)
         {
-            var config = _priorityConfig;
-            if (config is null)
+            if (_priority is null)
                 return null;
-            var device = OnlineDevice(config.Mac);
-            var active = _priority is not null && string.Equals(_priority.Mac, config.Mac, StringComparison.OrdinalIgnoreCase);
-            return new PriorityInfo(config.Mac, device?.Name ?? _names.GetValueOrDefault(config.Mac) ?? config.Name ?? config.Mac,
-                CleanIp(device?.IpAddress) ?? _priority?.IpAddress, device is not null,
-                config.OthersDownloadKbps, config.OthersUploadKbps, active, config.Auto);
+            var device = _onlineDevices.FirstOrDefault(d => string.Equals(d.MacAddress, _priority.Mac, StringComparison.OrdinalIgnoreCase));
+            return new PriorityInfo(_priority.Mac, device?.Name ?? _names.GetValueOrDefault(_priority.Mac) ?? _priority.Mac,
+                _priority.IpAddress, device is not null, _priority.OthersDownloadKbps, _priority.OthersUploadKbps);
         }
-    }
-
-    /// <summary>Switches auto mode for the current priority device; the router follows on the next poll.</summary>
-    public void SetPriorityAuto(bool auto)
-    {
-        lock (_stateLock)
-        {
-            if (_priorityConfig is null || _priorityConfig.Auto == auto)
-                return;
-            _priorityConfig = _priorityConfig with { Auto = auto };
-            _priorityLastSeen = DateTime.UtcNow;
-            _priorityRetryAfter = DateTime.MinValue;
-            PriorityConfig.Save(_priorityConfig);
-        }
-        _logger.LogWarning("Priorytet: tryb automatyczny {State}.", auto ? "włączony" : "wyłączony");
-        Changed?.Invoke();
-        _ = SyncMovedDevicesAsync();
     }
 
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
@@ -154,29 +124,15 @@ public sealed class RateLimitService
 
     public Task RemoveAsync(string mac, CancellationToken cancellationToken = default) => SetAsync(mac, null, null, cancellationToken);
 
-    /// <summary>
-    /// Gives <paramref name="mac"/> priority: all other devices together are held to the given rates -
-    /// right away if it is on the network, otherwise as soon as it shows up.
-    /// </summary>
-    public async Task SetPriorityAsync(string mac, int othersDownloadKbps, int othersUploadKbps, bool auto, CancellationToken cancellationToken = default)
+    /// <summary>Gives <paramref name="mac"/> priority: all other devices together are held to the given rates.</summary>
+    public async Task SetPriorityAsync(string mac, int othersDownloadKbps, int othersUploadKbps, CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            string? ip;
-            lock (_stateLock)
-            {
-                _priorityConfig = new PriorityConfig(mac, _names.GetValueOrDefault(mac), othersDownloadKbps, othersUploadKbps, auto);
-                _priorityLastSeen = DateTime.UtcNow;
-                _priorityRetryAfter = DateTime.MinValue;
-                PriorityConfig.Save(_priorityConfig);
-                ip = CleanIp(OnlineDevice(mac)?.IpAddress);
-            }
-
-            if (ip is not null)
-                await _provider.SetPriorityAsync(mac, ip, othersDownloadKbps, othersUploadKbps, cancellationToken);
-            else if (_priority is not null)
-                await _provider.RemovePriorityAsync(cancellationToken); // a previous device's entries; this one isn't here yet
+            var ip = CurrentIp(mac)
+                ?? throw new InvalidOperationException("Urządzenie musi być teraz w sieci, żeby dać mu priorytet (potrzebny jest jego adres IP).");
+            await _provider.SetPriorityAsync(mac, ip, othersDownloadKbps, othersUploadKbps, cancellationToken);
         }
         finally
         {
@@ -190,11 +146,6 @@ public sealed class RateLimitService
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            lock (_stateLock)
-            {
-                _priorityConfig = null;
-                PriorityConfig.Save(null);
-            }
             await _provider.RemovePriorityAsync(cancellationToken);
         }
         finally
@@ -225,13 +176,6 @@ public sealed class RateLimitService
         {
             _limits = limits;
             _priority = priority;
-
-            // Set up before auto mode existed (or priority.json was lost): adopt what the router holds.
-            if (_priorityConfig is null && priority is { OthersDownloadKbps: { } down, OthersUploadKbps: { } up })
-            {
-                _priorityConfig = new PriorityConfig(priority.Mac, _names.GetValueOrDefault(priority.Mac), down, up, Auto: false);
-                PriorityConfig.Save(_priorityConfig);
-            }
         }
         Changed?.Invoke();
     }
@@ -243,7 +187,8 @@ public sealed class RateLimitService
             var device = _onlineDevices.FirstOrDefault(d => string.Equals(d.MacAddress, mac, StringComparison.OrdinalIgnoreCase));
             if (device is not null)
                 return CleanIp(device.IpAddress);
-            return _limits?.FirstOrDefault(l => string.Equals(l.Mac, mac, StringComparison.OrdinalIgnoreCase))?.IpAddress;
+            return _limits?.FirstOrDefault(l => string.Equals(l.Mac, mac, StringComparison.OrdinalIgnoreCase))?.IpAddress
+                ?? (string.Equals(_priority?.Mac, mac, StringComparison.OrdinalIgnoreCase) ? _priority!.IpAddress : null);
         }
     }
 
@@ -254,8 +199,6 @@ public sealed class RateLimitService
             _onlineDevices = devices;
             foreach (var d in devices.Where(d => d.MacAddress is not null))
                 _names[d.MacAddress!] = d.Name;
-            if (_priorityConfig is not null && OnlineDevice(_priorityConfig.Mac) is not null)
-                _priorityLastSeen = DateTime.UtcNow;
         }
 
         Changed?.Invoke();
@@ -274,6 +217,7 @@ public sealed class RateLimitService
                 await RefreshAsync();
 
             List<(DeviceRateLimit Limit, string NewIp)> moved;
+            DevicePriority? movedPriority = null;
             lock (_stateLock)
             {
                 moved = (_limits ?? [])
@@ -281,6 +225,10 @@ public sealed class RateLimitService
                     .Where(x => x.NewIp is not null && x.NewIp != x.Limit.IpAddress)
                     .Select(x => (x.Limit, x.NewIp!))
                     .ToList();
+
+                if (_priority is { OthersDownloadKbps: not null, OthersUploadKbps: not null }
+                    && CurrentIpUnlocked(_priority.Mac) is { } priorityIp && priorityIp != _priority.IpAddress)
+                    movedPriority = _priority;
             }
 
             foreach (var (limit, newIp) in moved)
@@ -289,8 +237,12 @@ public sealed class RateLimitService
                 await SetAsync(limit.Mac, limit.DownloadKbps, limit.UploadKbps);
             }
 
-            if (_limits is not null)
-                await SyncPriorityAsync();
+            if (movedPriority is not null)
+            {
+                _logger.LogWarning("Urządzenie z priorytetem {Mac} zmieniło adres IP z {Old} - przenoszenie priorytetu.",
+                    movedPriority.Mac, movedPriority.IpAddress);
+                await SetPriorityAsync(movedPriority.Mac, movedPriority.OthersDownloadKbps!.Value, movedPriority.OthersUploadKbps!.Value);
+            }
         }
         catch (Exception ex)
         {
@@ -301,62 +253,6 @@ public sealed class RateLimitService
             Interlocked.Exchange(ref _ipSyncRunning, 0);
         }
     }
-
-    /// <summary>
-    /// Makes the router follow the user's choice: put the priority in place when the device is on the
-    /// network (or moved to another IP), and in auto mode take it out once the device has been gone
-    /// for <see cref="AutoOfflineGrace"/>.
-    /// </summary>
-    private async Task SyncPriorityAsync()
-    {
-        PriorityConfig? config;
-        string? ip;
-        bool active, stale;
-        lock (_stateLock)
-        {
-            config = _priorityConfig;
-            if (config is null || DateTime.UtcNow < _priorityRetryAfter)
-                return;
-            ip = CurrentIpUnlocked(config.Mac);
-            active = _priority is not null && string.Equals(_priority.Mac, config.Mac, StringComparison.OrdinalIgnoreCase);
-            stale = active && (_priority!.IpAddress != ip || _priority.OthersDownloadKbps != config.OthersDownloadKbps
-                               || _priority.OthersUploadKbps != config.OthersUploadKbps);
-        }
-
-        try
-        {
-            if (ip is not null && (!active || stale))
-            {
-                _logger.LogWarning("Priorytet: {Name} jest w sieci ({Ip}) - włączanie ograniczenia pozostałych urządzeń.", config.Name ?? config.Mac, ip);
-                await SetPriorityAsync(config.Mac, config.OthersDownloadKbps, config.OthersUploadKbps, config.Auto);
-            }
-            else if (ip is null && active && config.Auto && DateTime.UtcNow - _priorityLastSeen >= AutoOfflineGrace)
-            {
-                _logger.LogWarning("Priorytet: {Name} poza siecią od {Minutes} min - pozostałe urządzenia bez ograniczeń.",
-                    config.Name ?? config.Mac, (int)AutoOfflineGrace.TotalMinutes);
-                await _gate.WaitAsync();
-                try
-                {
-                    await _provider.RemovePriorityAsync();
-                }
-                finally
-                {
-                    await ReloadAfterChangeAsync();
-                    _gate.Release();
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            // Every poll would retry a multi-minute router change straight away - back off instead.
-            lock (_stateLock)
-                _priorityRetryAfter = DateTime.UtcNow.AddMinutes(2);
-            _logger.LogError(ex, "Priorytet: nie udało się dostosować reguł w routerze.");
-        }
-    }
-
-    private NetworkDevice? OnlineDevice(string mac) =>
-        _onlineDevices.FirstOrDefault(d => string.Equals(d.MacAddress, mac, StringComparison.OrdinalIgnoreCase));
 
     private string? CurrentIpUnlocked(string mac)
     {

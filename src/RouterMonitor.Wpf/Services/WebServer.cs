@@ -229,15 +229,7 @@ public sealed class WebServer : IAsyncDisposable
                 online = p.IsOnline,
                 othersDownKbps = p.OthersDownloadKbps,
                 othersUpKbps = p.OthersUploadKbps,
-                active = p.IsActive,
-                auto = p.Auto,
             });
-        });
-
-        app.MapPost("/api/priority/auto", (PriorityAutoRequest request) =>
-        {
-            _rateLimits.SetPriorityAuto(request.Auto);
-            return Results.Ok();
         });
 
         app.MapPost("/api/priority", async (PriorityRequest request, HttpContext context, CancellationToken ct) =>
@@ -251,7 +243,7 @@ public sealed class WebServer : IAsyncDisposable
                 if (remove)
                     await _rateLimits.RemovePriorityAsync(ct);
                 else
-                    await _rateLimits.SetPriorityAsync(request.Mac!, request.OthersDownKbps!.Value, request.OthersUpKbps!.Value, request.Auto ?? true, ct);
+                    await _rateLimits.SetPriorityAsync(request.Mac!, request.OthersDownKbps!.Value, request.OthersUpKbps!.Value, ct);
                 _logger.LogWarning("Priorytet z telefonu ({Ip}): {Mac}, pozostałe ↓ {Down} kbps, ↑ {Up} kbps.",
                     context.Connection.RemoteIpAddress, remove ? "wyłączony" : request.Mac, request.OthersDownKbps, request.OthersUpKbps);
                 return Results.Ok();
@@ -428,7 +420,5 @@ public sealed class WebServer : IAsyncDisposable
     internal sealed record RateLimitRequest(string? Mac, int? DownKbps, int? UpKbps);
 
     /// <summary>Empty <see cref="Mac"/> = switch priority off.</summary>
-    internal sealed record PriorityRequest(string? Mac, int? OthersDownKbps, int? OthersUpKbps, bool? Auto);
-
-    internal sealed record PriorityAutoRequest(bool Auto);
+    internal sealed record PriorityRequest(string? Mac, int? OthersDownKbps, int? OthersUpKbps);
 }
