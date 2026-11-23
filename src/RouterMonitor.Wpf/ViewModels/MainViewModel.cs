@@ -403,11 +403,24 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string priorityUpText = DefaultPriorityUpMbps;
     [ObservableProperty] private bool isPriorityBusy;
     [ObservableProperty] private string priorityMessage = "";
+    [ObservableProperty] private string priorityStateText = "";
+    /// <summary>Only hold the others back while the priority device is on the network.</summary>
+    [ObservableProperty] private bool priorityAuto = true;
     private bool _priorityEdited;
     private bool _priorityUpdating;
 
     partial void OnPriorityDownTextChanged(string value) { if (!_priorityUpdating) _priorityEdited = true; }
     partial void OnPriorityUpTextChanged(string value) { if (!_priorityUpdating) _priorityEdited = true; }
+
+    partial void OnPriorityAutoChanged(bool value)
+    {
+        if (_priorityUpdating)
+            return;
+        _rateLimits.SetPriorityAuto(value);
+        PriorityMessage = value
+            ? "Tryb automatyczny: pozostałe urządzenia będą ograniczane tylko, gdy urządzenie z priorytetem jest w sieci."
+            : "Priorytet działa cały czas.";
+    }
 
     private void SyncPriority()
     {
@@ -415,13 +428,25 @@ public partial class MainViewModel : ObservableObject, IDisposable
         HasPriority = priority is not null;
         PriorityTitle = priority is null
             ? "Brak – żadne urządzenie nie ma priorytetu."
-            : $"★ {priority.Name}{(priority.IsOnline ? "" : " (poza siecią)")} – pozostałe urządzenia razem max ↓ {RateLimitRow.FormatMbps(priority.OthersDownloadKbps) ?? "?"} · ↑ {RateLimitRow.FormatMbps(priority.OthersUploadKbps) ?? "?"}";
+            : $"★ {priority.Name} – pozostałe urządzenia razem max ↓ {RateLimitRow.FormatMbps(priority.OthersDownloadKbps)} · ↑ {RateLimitRow.FormatMbps(priority.OthersUploadKbps)}";
+        PriorityStateText = priority switch
+        {
+            null => "",
+            { IsActive: true } => "● Aktywny – pozostałe urządzenia są teraz ograniczone.",
+            { IsOnline: true } => "◌ Włączanie w routerze...",
+            { Auto: true } => "○ Czeka – urządzenie jest poza siecią, pozostałe działają bez ograniczeń.",
+            _ => "○ Czeka – włączy się, gdy urządzenie pojawi się w sieci.",
+        };
 
-        if (priority is null || _priorityEdited)
+        if (priority is null)
             return;
         _priorityUpdating = true;
-        PriorityDownText = RateLimitRow.FormatMbps(priority.OthersDownloadKbps, withUnit: false) ?? DefaultPriorityDownMbps;
-        PriorityUpText = RateLimitRow.FormatMbps(priority.OthersUploadKbps, withUnit: false) ?? DefaultPriorityUpMbps;
+        PriorityAuto = priority.Auto;
+        if (!_priorityEdited)
+        {
+            PriorityDownText = RateLimitRow.FormatMbps(priority.OthersDownloadKbps, withUnit: false) ?? DefaultPriorityDownMbps;
+            PriorityUpText = RateLimitRow.FormatMbps(priority.OthersUploadKbps, withUnit: false) ?? DefaultPriorityUpMbps;
+        }
         _priorityUpdating = false;
     }
 
@@ -448,7 +473,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        await ChangePriorityAsync(() => _rateLimits.SetPriorityAsync(mac, down.Value, up.Value), "Zapisywanie priorytetu w routerze...", "Priorytet zapisany.");
+        await ChangePriorityAsync(() => _rateLimits.SetPriorityAsync(mac, down.Value, up.Value, PriorityAuto), "Zapisywanie priorytetu w routerze...", "Priorytet zapisany.");
     }
 
     [RelayCommand]

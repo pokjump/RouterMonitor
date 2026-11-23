@@ -134,8 +134,9 @@
                             <StackPanel>
                                 <TextBlock Text="PRIORYTET (NP. KONSOLA DO GRY W CHMURZE)" Style="{StaticResource TileLabel}" />
                                 <TextBlock Text="{Binding PriorityTitle}" Style="{StaticResource TileValue}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                <TextBlock Text="{Binding PriorityStateText}" Foreground="{StaticResource Brush.Accent}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,0" />
                                 <TextBlock Style="{StaticResource TileSubValue}" TextWrapping="Wrap" Margin="0,4,0,0"
-                                           Text="Router nie przyspieszy jednego urządzenia, ale może przytrzymać wszystkie pozostałe razem poniżej tych wartości – reszta łącza (ok. 38/6 Mb/s) zostaje wolna dla urządzenia z priorytetem. Kliknij „Priorytet” przy urządzeniu poniżej. Działa w routerze cały czas, aż wyłączysz." />
+                                           Text="Router nie przyspieszy jednego urządzenia, ale może przytrzymać wszystkie pozostałe razem poniżej tych wartości – reszta łącza (ok. 38/6 Mb/s) zostaje wolna dla urządzenia z priorytetem. Kliknij „★ Priorytet” przy urządzeniu poniżej." />
                                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0" IsEnabled="{Binding IsPriorityBusy, Converter={StaticResource InverseBool}}">
                                     <TextBlock Text="Pozostałe razem max:" Style="{StaticResource TileSubValue}" VerticalAlignment="Center" Margin="0,0,8,0" />
                                     <TextBlock Text="↓" Style="{StaticResource TileValue}" Foreground="{StaticResource Brush.Accent}" VerticalAlignment="Center" Margin="0,0,4,0" />
@@ -148,6 +149,10 @@
                                     <Button Content="Wyłącz priorytet" Command="{Binding RemovePriorityCommand}"
                                             Visibility="{Binding HasPriority, Converter={StaticResource BoolToVis}}" />
                                 </StackPanel>
+                                <CheckBox IsChecked="{Binding PriorityAuto}" Margin="0,8,0,0" Foreground="{StaticResource Brush.TextPrimary}"
+                                          IsEnabled="{Binding IsPriorityBusy, Converter={StaticResource InverseBool}}">
+                                    <TextBlock TextWrapping="Wrap" Text="Automatycznie – ograniczaj pozostałe tylko, gdy urządzenie z priorytetem jest w sieci (wyłącza się 3 min po jego zniknięciu)" />
+                                </CheckBox>
                                 <TextBlock Text="{Binding PriorityMessage}" Style="{StaticResource TileSubValue}" TextWrapping="Wrap" Margin="0,4,0,0" />
                             </StackPanel>
                         </Border>
