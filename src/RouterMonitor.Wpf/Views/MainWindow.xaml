@@ -129,6 +129,28 @@
                             <Button Content="Odśwież" Command="{Binding RefreshRateLimitsCommand}" />
                             <TextBlock Text="{Binding RateLimitStatus}" Style="{StaticResource TileSubValue}" VerticalAlignment="Center" Margin="12,0,0,0" />
                         </StackPanel>
+
+                        <Border Style="{StaticResource TileStyle}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="PRIORYTET (NP. KONSOLA DO GRY W CHMURZE)" Style="{StaticResource TileLabel}" />
+                                <TextBlock Text="{Binding PriorityTitle}" Style="{StaticResource TileValue}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                <TextBlock Style="{StaticResource TileSubValue}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                           Text="Router nie przyspieszy jednego urządzenia, ale może przytrzymać wszystkie pozostałe razem poniżej tych wartości – reszta łącza (ok. 38/6 Mb/s) zostaje wolna dla urządzenia z priorytetem. Kliknij „Priorytet” przy urządzeniu poniżej. Działa w routerze cały czas, aż wyłączysz." />
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0" IsEnabled="{Binding IsPriorityBusy, Converter={StaticResource InverseBool}}">
+                                    <TextBlock Text="Pozostałe razem max:" Style="{StaticResource TileSubValue}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBlock Text="↓" Style="{StaticResource TileValue}" Foreground="{StaticResource Brush.Accent}" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                    <TextBox Text="{Binding PriorityDownText, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource LimitInput}" ToolTip="Pobieranie pozostałych urządzeń razem (Mb/s)" />
+                                    <TextBlock Text="↑" Style="{StaticResource TileValue}" Foreground="{StaticResource Brush.AccentAlt}" VerticalAlignment="Center" Margin="12,0,4,0" />
+                                    <TextBox Text="{Binding PriorityUpText, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource LimitInput}" ToolTip="Wysyłanie pozostałych urządzeń razem (Mb/s)" />
+                                    <TextBlock Text="Mb/s" Style="{StaticResource TileSubValue}" VerticalAlignment="Center" Margin="6,0,12,0" />
+                                    <Button Content="Zapisz" Margin="0,0,8,0" Command="{Binding GivePriorityCommand}"
+                                            Visibility="{Binding HasPriority, Converter={StaticResource BoolToVis}}" />
+                                    <Button Content="Wyłącz priorytet" Command="{Binding RemovePriorityCommand}"
+                                            Visibility="{Binding HasPriority, Converter={StaticResource BoolToVis}}" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding PriorityMessage}" Style="{StaticResource TileSubValue}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <ItemsControl x:Name="RateLimitList" ItemsSource="{Binding RateLimits}">
@@ -166,9 +188,22 @@
                                                 <TextBlock Text="Mb/s" Style="{StaticResource TileSubValue}" VerticalAlignment="Center" Margin="6,0,12,0" />
                                                 <Button Content="Zapisz" Margin="0,0,8,0"
                                                         Command="{Binding DataContext.SaveRateLimitCommand, ElementName=RateLimitList}" CommandParameter="{Binding}" />
-                                                <Button Content="Usuń limit"
+                                                <Button Content="Usuń limit" Margin="0,0,8,0"
                                                         Command="{Binding DataContext.RemoveRateLimitCommand, ElementName=RateLimitList}" CommandParameter="{Binding}"
                                                         Visibility="{Binding HasLimit, Converter={StaticResource BoolToVis}}" />
+                                                <Button Content="★ Priorytet" ToolTip="Daj temu urządzeniu priorytet – pozostałe razem dostaną limit z ramki powyżej"
+                                                        Command="{Binding DataContext.GivePriorityCommand, ElementName=RateLimitList}" CommandParameter="{Binding}"
+                                                        IsEnabled="{Binding DataContext.IsPriorityBusy, ElementName=RateLimitList, Converter={StaticResource InverseBool}}">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsPriority}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
                                             </StackPanel>
                                         </Grid>
                                     </Border>

@@ -143,6 +143,7 @@ public sealed partial class AdbVV5822Provider
         var name = EntryName(macHex, direction);
         var policerInstance = await EnsurePolicerAsync(name, kbps.Value, cancellationToken);
         await EnsureClassAsync(name, ip, direction, policerInstance, cancellationToken);
+        await KeepPriorityClassesLastAsync(cancellationToken);
     }
 
     private async Task<int> EnsurePolicerAsync(string name, int kbps, CancellationToken cancellationToken)
@@ -185,7 +186,28 @@ public sealed partial class AdbVV5822Provider
         }
     }
 
-    private async Task EnsureClassAsync(string name, string ip, Direction direction, int policerInstance, CancellationToken cancellationToken)
+    private Task EnsureClassAsync(string name, string ip, Direction direction, int policerInstance, CancellationToken cancellationToken)
+    {
+        var criterion = direction == Direction.Download ? "dest_ipv4addr" : "source_ipv4addr";
+        return EnsureClassAsync(
+            name,
+            [new IpCriterion(criterion, ip, "255.255.255.255", Exclude: false)],
+            direction == Direction.Download ? "Egress" : "Ingress",
+            direction == Direction.Download ? LanBridgeInterface : "ALL_INTERFACES",
+            policerInstance,
+            cancellationToken);
+    }
+
+    /// <summary>One IPv4 criterion of a classification rule ("dest_ipv4addr" / "source_ipv4addr").</summary>
+    private sealed record IpCriterion(string Field, string Address, string Mask, bool Exclude);
+
+    /// <summary>
+    /// Creates (or rewrites) the classification rule <paramref name="name"/> matching exactly the given
+    /// IP criteria (any other IP criterion is switched off) and sending what matches through the
+    /// policer. Returns the rule's instance and whether it was newly created.
+    /// </summary>
+    private async Task<(int Instance, bool Created)> EnsureClassAsync(string name, IReadOnlyList<IpCriterion> ipCriteria,
+        string interfaceType, string interfaceName, int policerInstance, CancellationToken cancellationToken)
     {
         var listHtml = await GetQosHtmlAsync($"{QosBase}/classes", cancellationToken);
         var before = QosPageParser.ParseClasses(listHtml);
@@ -204,22 +226,33 @@ public sealed partial class AdbVV5822Provider
         {
             var criteriaPath = $"{QosBase}/classes/criteria?instance={instance}";
             var criteria = QosPageParser.ReadFormDefaults(await GetQosHtmlAsync(criteriaPath, cancellationToken));
-            var (on, off) = direction == Direction.Download ? ("dest_ipv4addr", "source_ipv4addr") : ("source_ipv4addr", "dest_ipv4addr");
-            criteria.Remove(off + "Enabled");
-            criteria[on + "Enabled"] = "true";
-            criteria[on + "_addr"] = ip;
-            criteria[on + "_mask"] = "255.255.255.255";
+            foreach (var field in new[] { "dest_ipv4addr", "source_ipv4addr" })
+            {
+                criteria.Remove(field + "Enabled");
+                criteria.Remove(field + "Exclude");
+            }
+            foreach (var c in ipCriteria)
+            {
+                criteria[c.Field + "Enabled"] = "true";
+                if (c.Exclude)
+                    criteria[c.Field + "Exclude"] = "true";
+                criteria[c.Field + "_addr"] = c.Address;
+                criteria[c.Field + "_mask"] = c.Mask;
+            }
             criteria["apply"] = "Zastosuj";
             await PostQosFormAsync(criteriaPath, criteria, cancellationToken);
 
             var classPath = $"{QosBase}/classes/classification?instance={instance}";
             var classHtml = await GetQosHtmlAsync(classPath, cancellationToken);
-            var policerValue = QosPageParser.FindOptionValue(classHtml, "policer", name) ?? $"Device.QoS.Policer.{policerInstance}";
+            var policerName = QosPageParser.ParsePolicers(await GetQosHtmlAsync($"{QosBase}/policers", cancellationToken))
+                .FirstOrDefault(p => p.Instance == policerInstance)?.Name;
+            var policerValue = (policerName is null ? null : QosPageParser.FindOptionValue(classHtml, "policer", policerName))
+                ?? $"Device.QoS.Policer.{policerInstance}";
             var fields = QosPageParser.ReadFormDefaults(classHtml);
             fields["alias"] = name;
             fields["enableQosClass"] = "true";
-            fields["interface_type"] = direction == Direction.Download ? "Egress" : "Ingress";
-            fields["interface"] = direction == Direction.Download ? LanBridgeInterface : "ALL_INTERFACES";
+            fields["interface_type"] = interfaceType;
+            fields["interface"] = interfaceName;
             fields["forwarding"] = "0";
             fields["skipfc"] = "Both";
             fields["result"] = "queue";
@@ -227,6 +260,7 @@ public sealed partial class AdbVV5822Provider
             fields["policer"] = policerValue;
             fields["apply"] = "Zastosuj";
             await PostQosFormAsync(classPath, fields, cancellationToken);
+            return (instance.Value, created);
         }
         catch when (created)
         {
@@ -254,7 +288,7 @@ public sealed partial class AdbVV5822Provider
         if (!fields.ContainsKey("action__key"))
             throw new InvalidOperationException($"Formularz {path} nie zawiera klucza action__key - sesja mogła wygasnąć.");
 
-        var html = await _http.PostFormAsync(path, fields, cancellationToken);
+        var html = await _http.PostFormAsync(path, fields, cancellationToken, _options.QosTimeout);
         DumpIfEnabled(html, "qos-post");
         if (!html.Contains(QosPageParser.SavedMarker, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException($"Router nie potwierdził zapisu ustawień QoS ({path}).");
@@ -282,12 +316,12 @@ public sealed partial class AdbVV5822Provider
     /// </summary>
     private async Task<string> GetQosHtmlAsync(string path, CancellationToken cancellationToken)
     {
-        var html = await GetHtmlEnsureSessionAsync(path, cancellationToken);
+        var html = await GetHtmlEnsureSessionAsync(path, cancellationToken, _options.QosTimeout);
         if (!html.Contains("Dostęp zabroniony", StringComparison.OrdinalIgnoreCase))
             return html;
 
         await EnterAdvancedModeAsync(cancellationToken);
-        return await GetHtmlEnsureSessionAsync(path, cancellationToken);
+        return await GetHtmlEnsureSessionAsync(path, cancellationToken, _options.QosTimeout);
     }
 
     private static int? NewInstance(IEnumerable<int> before, IEnumerable<int> after)

@@ -40,5 +40,17 @@ public interface IRouterProvider
     /// <summary>Removes every speed-limit entry this app created for the device.</summary>
     Task RemoveRateLimitAsync(string mac, CancellationToken cancellationToken = default);
 
+    /// <summary>The priority device this app has set up in the router, or null when none.</summary>
+    Task<DevicePriority?> GetPriorityAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gives the device with <paramref name="mac"/> (at <paramref name="ipAddress"/>) priority by holding
+    /// all other devices together to the given rates. Replaces any previous priority device.
+    /// </summary>
+    Task SetPriorityAsync(string mac, string ipAddress, int othersDownloadKbps, int othersUploadKbps, CancellationToken cancellationToken = default);
+
+    /// <summary>Removes the priority device's entries (other devices are no longer held back).</summary>
+    Task RemovePriorityAsync(CancellationToken cancellationToken = default);
+
     Task LogoutAsync(CancellationToken cancellationToken = default);
 }

@@ -213,7 +213,46 @@ public sealed class WebServer : IAsyncDisposable
                 online = e.IsOnline,
                 downKbps = e.DownloadKbps,
                 upKbps = e.UploadKbps,
+                priority = e.IsPriority,
             }));
+        });
+
+        // The priority device is read together with the limits (GET /api/limits loads both).
+        app.MapGet("/api/priority", () =>
+        {
+            var p = _rateLimits.GetPriority();
+            return Results.Json(p is null ? null : new
+            {
+                mac = p.Mac,
+                name = p.Name,
+                ip = p.IpAddress,
+                online = p.IsOnline,
+                othersDownKbps = p.OthersDownloadKbps,
+                othersUpKbps = p.OthersUploadKbps,
+            });
+        });
+
+        app.MapPost("/api/priority", async (PriorityRequest request, HttpContext context, CancellationToken ct) =>
+        {
+            var remove = string.IsNullOrWhiteSpace(request.Mac);
+            if (!remove && (request.OthersDownKbps is not (> 0 and <= 1_000_000) || request.OthersUpKbps is not (> 0 and <= 1_000_000)))
+                return Results.Json(new { error = "Nieprawidłowe dane priorytetu." }, statusCode: 400);
+
+            try
+            {
+                if (remove)
+                    await _rateLimits.RemovePriorityAsync(ct);
+                else
+                    await _rateLimits.SetPriorityAsync(request.Mac!, request.OthersDownKbps!.Value, request.OthersUpKbps!.Value, ct);
+                _logger.LogWarning("Priorytet z telefonu ({Ip}): {Mac}, pozostałe ↓ {Down} kbps, ↑ {Up} kbps.",
+                    context.Connection.RemoteIpAddress, remove ? "wyłączony" : request.Mac, request.OthersDownKbps, request.OthersUpKbps);
+                return Results.Ok();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Nie udało się zmienić priorytetu (żądanie z telefonu).");
+                return Results.Json(new { error = ex.Message }, statusCode: 502);
+            }
         });
 
         app.MapPost("/api/limits", async (RateLimitRequest request, HttpContext context, CancellationToken ct) =>
@@ -379,4 +418,7 @@ public sealed class WebServer : IAsyncDisposable
     internal sealed record LoginRequest(string? Pin);
 
     internal sealed record RateLimitRequest(string? Mac, int? DownKbps, int? UpKbps);
+
+    /// <summary>Empty <see cref="Mac"/> = switch priority off.</summary>
+    internal sealed record PriorityRequest(string? Mac, int? OthersDownKbps, int? OthersUpKbps);
 }

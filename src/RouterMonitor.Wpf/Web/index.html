@@ -115,6 +115,8 @@
   .limit-actions.two { grid-template-columns: 1fr 1fr; }
   .limit-msg { font-size: 13px; color: var(--muted); margin-top: 6px; }
   .limit-msg.err { color: var(--danger); }
+  .tile.prio { margin: 10px 0; }
+  .tile.prio .value { font-size: 15px; }
 
   /* Tab bar */
   nav {
@@ -196,6 +198,20 @@
       <div class="note">Wpisz maksymalną prędkość w Mb/s (puste pole = bez limitu) i zapisz. Limit działa w routerze. Zapis trwa 1–2 minuty.</div>
       <button id="limits-refresh" class="btn block">Odśwież</button>
       <div id="limits-msg" class="msg"></div>
+      <div class="tile prio">
+        <div class="label">PRIORYTET (GRA W CHMURZE)</div>
+        <div class="value" id="prio-title">–</div>
+        <div class="note">Pozostałe urządzenia razem dostają limit poniżej, a reszta łącza (ok. 38/6 Mb/s) zostaje dla urządzenia z priorytetem. Wybierz je przyciskiem „★ Priorytet” na liście.</div>
+        <div class="limit-inputs">
+          <label>↓ Pozostałe razem (Mb/s)<input id="prio-down" type="text" inputmode="decimal" value="15"></label>
+          <label>↑ Pozostałe razem (Mb/s)<input id="prio-up" type="text" inputmode="decimal" value="3"></label>
+        </div>
+        <div class="limit-actions two" id="prio-actions">
+          <button id="prio-save" class="btn primary">Zapisz</button>
+          <button id="prio-off" class="btn">Wyłącz priorytet</button>
+        </div>
+        <div class="limit-msg" id="prio-msg"></div>
+      </div>
       <div id="limits" class="list"><div class="empty">Wczytywanie...</div></div>
     </section>
 
@@ -420,10 +436,17 @@
     const actions = el('div', 'limit-actions');
     const save = el('button', 'btn primary', 'Zapisz');
     const remove = el('button', 'btn', 'Usuń limit');
+    const prio = el('button', 'btn', '★ Priorytet');
     actions.append(save, remove);
     const msg = el('div', 'limit-msg');
-    box.append(name, meta, cur, inputs, actions, msg);
-    row.el = { box, name, meta, cur, din, uin, save, remove, actions, msg };
+    box.append(name, meta, cur, inputs, actions, prio, msg);
+    prio.style.marginTop = '8px';
+    prio.style.width = '100%';
+    row.el = { box, name, meta, cur, din, uin, save, remove, prio, actions, msg };
+    prio.addEventListener('click', () => {
+      if (!confirm('Dać priorytet urządzeniu ' + row.entry.name + '? Pozostałe urządzenia razem dostaną limit z ramki „Priorytet”.')) return;
+      changePriority(row.entry.mac);
+    });
 
     save.addEventListener('click', () => {
       const d = parseMbps(din.value), u = parseMbps(uin.value);
@@ -446,8 +469,10 @@
     const has = e.downKbps != null || e.upKbps != null;
     x.name.textContent = e.name;
     x.meta.textContent = meta2(e);
-    x.cur.textContent = currentText(e);
-    x.cur.classList.toggle('on', has);
+    x.cur.textContent = (e.priority ? '★ Priorytet · ' : '') + currentText(e);
+    x.cur.classList.toggle('on', has || e.priority);
+    x.prio.classList.toggle('hidden', !!e.priority);
+    x.prio.disabled = prioBusy;
     x.remove.classList.toggle('hidden', !has);
     x.actions.classList.toggle('two', has);
     if (!row.dirty) { x.din.value = fmtMbps(e.downKbps); x.uin.value = fmtMbps(e.upKbps); }
@@ -482,12 +507,65 @@
     $('limits-refresh').disabled = true;
     try {
       renderLimits(await api('/api/limits' + (refresh ? '?refresh=true' : '')));
+      renderPriority(await api('/api/priority'));
       limitsLoaded = true;
     } catch (err) {
       if (err instanceof Unauthorized) return showLogin();
       $('limits-msg').textContent = 'Błąd wczytywania: ' + err.message;
     } finally { $('limits-refresh').disabled = false; }
   }
+
+  // ---- Priority device ----
+  let prioBusy = false, prioDirty = false, prioCurrent = null;
+  ['prio-down', 'prio-up'].forEach(id => $(id).addEventListener('input', () => { prioDirty = true; }));
+
+  function renderPriority(p) {
+    prioCurrent = p;
+    $('prio-title').textContent = p
+      ? '★ ' + p.name + (p.online ? '' : ' (poza siecią)') + ' – pozostałe razem max ↓ ' + fmtMbps(p.othersDownKbps) + ' · ↑ ' + fmtMbps(p.othersUpKbps) + ' Mb/s'
+      : 'Brak – żadne urządzenie nie ma priorytetu.';
+    if (p && !prioDirty) { $('prio-down').value = fmtMbps(p.othersDownKbps); $('prio-up').value = fmtMbps(p.othersUpKbps); }
+    $('prio-actions').classList.toggle('hidden', !p);
+    ['prio-down', 'prio-up', 'prio-save', 'prio-off'].forEach(id => $(id).disabled = prioBusy);
+    limitRows.forEach(updateLimitRow);
+  }
+
+  function setPrioMsg(text, isError) {
+    $('prio-msg').textContent = text;
+    $('prio-msg').classList.toggle('err', !!isError);
+  }
+
+  async function changePriority(mac) {
+    let body = { mac: null };
+    if (mac) {
+      const d = parseMbps($('prio-down').value), u = parseMbps($('prio-up').value);
+      if (d.error || u.error) { setPrioMsg(d.error || u.error, true); return; }
+      if (d.kbps == null || u.kbps == null) { setPrioMsg('Podaj obie prędkości dla pozostałych urządzeń (np. 15 i 3).', true); return; }
+      body = { mac, othersDownKbps: d.kbps, othersUpKbps: u.kbps };
+    }
+    prioBusy = true;
+    renderPriority(prioCurrent);
+    setPrioMsg((mac ? 'Zapisywanie priorytetu w routerze...' : 'Wyłączanie priorytetu...') + ' (to trwa 2–3 minuty)');
+    try {
+      await api('/api/priority', { method: 'POST', body: JSON.stringify(body) });
+      prioDirty = false;
+      setPrioMsg(mac ? 'Priorytet zapisany.' : 'Priorytet wyłączony.');
+    } catch (err) {
+      if (err instanceof Unauthorized) return showLogin();
+      setPrioMsg('Błąd: ' + err.message, true);
+    } finally {
+      prioBusy = false;
+      try {
+        renderLimits(await api('/api/limits'));
+        renderPriority(await api('/api/priority'));
+      } catch { renderPriority(prioCurrent); }
+    }
+  }
+
+  $('prio-save').addEventListener('click', () => { if (prioCurrent) changePriority(prioCurrent.mac); });
+  $('prio-off').addEventListener('click', () => {
+    if (confirm('Wyłączyć priorytet? Pozostałe urządzenia przestaną być ograniczane.')) changePriority(null);
+  });
 
   async function changeLimit(row, downKbps, upKbps) {
     row.busy = true;
