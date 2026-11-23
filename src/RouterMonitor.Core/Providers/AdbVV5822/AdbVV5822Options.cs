@@ -39,6 +39,12 @@ public sealed record AdbVV5822Options
     /// </summary>
     public TimeSpan HomenetTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>
+    /// Per-attempt timeout for the QoS pages. Right after a classification rule is saved the router
+    /// re-applies its QoS setup and can stall the panel for well over <see cref="Timeout"/>.
+    /// </summary>
+    public TimeSpan QosTimeout { get; init; } = TimeSpan.FromSeconds(60);
+
     public int MaxRetries { get; init; } = 3;
 
     /// <summary>When set, every fetched page is saved here as a timestamped .html file for parser debugging.</summary>

@@ -317,6 +317,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         foreach (var stale in byMac.Values.Where(r => !r.IsBusy))
             RateLimits.Remove(stale);
 
+        SyncPriority();
+
         if (_rateLimits.IsLoaded && !RateLimitStatus.StartsWith("Błąd", StringComparison.Ordinal))
         {
             var count = RateLimits.Count(r => r.HasLimit);
@@ -385,6 +387,97 @@ public partial class MainViewModel : ObservableObject, IDisposable
         finally
         {
             row.IsBusy = false;
+            SyncRateLimitRows();
+        }
+    }
+
+    // ---- Priority device ("gra w chmurze") ----
+
+    /// <summary>Starting values for "all other devices together": leave ~23 of 38 Mb/s and ~3 of 6 Mb/s for the console.</summary>
+    public const string DefaultPriorityDownMbps = "15";
+    public const string DefaultPriorityUpMbps = "3";
+
+    [ObservableProperty] private bool hasPriority;
+    [ObservableProperty] private string priorityTitle = "Brak – żadne urządzenie nie ma priorytetu.";
+    [ObservableProperty] private string priorityDownText = DefaultPriorityDownMbps;
+    [ObservableProperty] private string priorityUpText = DefaultPriorityUpMbps;
+    [ObservableProperty] private bool isPriorityBusy;
+    [ObservableProperty] private string priorityMessage = "";
+    private bool _priorityEdited;
+    private bool _priorityUpdating;
+
+    partial void OnPriorityDownTextChanged(string value) { if (!_priorityUpdating) _priorityEdited = true; }
+    partial void OnPriorityUpTextChanged(string value) { if (!_priorityUpdating) _priorityEdited = true; }
+
+    private void SyncPriority()
+    {
+        var priority = _rateLimits.GetPriority();
+        HasPriority = priority is not null;
+        PriorityTitle = priority is null
+            ? "Brak – żadne urządzenie nie ma priorytetu."
+            : $"★ {priority.Name}{(priority.IsOnline ? "" : " (poza siecią)")} – pozostałe urządzenia razem max ↓ {RateLimitRow.FormatMbps(priority.OthersDownloadKbps) ?? "?"} · ↑ {RateLimitRow.FormatMbps(priority.OthersUploadKbps) ?? "?"}";
+
+        if (priority is null || _priorityEdited)
+            return;
+        _priorityUpdating = true;
+        PriorityDownText = RateLimitRow.FormatMbps(priority.OthersDownloadKbps, withUnit: false) ?? DefaultPriorityDownMbps;
+        PriorityUpText = RateLimitRow.FormatMbps(priority.OthersUploadKbps, withUnit: false) ?? DefaultPriorityUpMbps;
+        _priorityUpdating = false;
+    }
+
+    /// <summary>Gives the row's device priority (or, with no row, re-saves the current priority device with the typed rates).</summary>
+    [RelayCommand]
+    private async Task GivePriorityAsync(RateLimitRow? row)
+    {
+        if (IsPriorityBusy)
+            return;
+
+        var mac = row?.Mac ?? _rateLimits.GetPriority()?.Mac;
+        if (mac is null)
+            return;
+
+        if (!RateLimitRow.TryParseMbps(PriorityDownText, out var down, out var error)
+            || !RateLimitRow.TryParseMbps(PriorityUpText, out var up, out error))
+        {
+            PriorityMessage = error!;
+            return;
+        }
+        if (down is null || up is null)
+        {
+            PriorityMessage = "Podaj obie prędkości dla pozostałych urządzeń (np. 15 i 3 Mb/s).";
+            return;
+        }
+
+        await ChangePriorityAsync(() => _rateLimits.SetPriorityAsync(mac, down.Value, up.Value), "Zapisywanie priorytetu w routerze...", "Priorytet zapisany.");
+    }
+
+    [RelayCommand]
+    private async Task RemovePriorityAsync()
+    {
+        if (IsPriorityBusy || !HasPriority)
+            return;
+        await ChangePriorityAsync(() => _rateLimits.RemovePriorityAsync(),"Wyłączanie priorytetu...", "Priorytet wyłączony.");
+    }
+
+    private async Task ChangePriorityAsync(Func<Task> change, string busyText, string doneText)
+    {
+        IsPriorityBusy = true;
+        PriorityMessage = busyText + " (router odpowiada wolno, to trwa 2–3 minuty)";
+        try
+        {
+            await change();
+            _priorityEdited = false;
+            PriorityMessage = doneText;
+            _logger.LogWarning("{Text} Pozostałe urządzenia: ↓ {Down} Mb/s, ↑ {Up} Mb/s.", doneText, PriorityDownText, PriorityUpText);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Nie udało się zmienić priorytetu urządzenia.");
+            PriorityMessage = $"Błąd: {ex.Message}";
+        }
+        finally
+        {
+            IsPriorityBusy = false;
             SyncRateLimitRows();
         }
     }

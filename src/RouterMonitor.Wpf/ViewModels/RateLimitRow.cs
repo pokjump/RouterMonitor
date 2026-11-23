@@ -26,6 +26,7 @@ public partial class RateLimitRow : ObservableObject
     [ObservableProperty] private string meta = "";
     [ObservableProperty] private string currentText = "";
     [ObservableProperty] private bool hasLimit;
+    [ObservableProperty] private bool isPriority;
     [ObservableProperty] private string downloadText = "";
     [ObservableProperty] private string uploadText = "";
     [ObservableProperty] private bool isBusy;
@@ -45,9 +46,12 @@ public partial class RateLimitRow : ObservableObject
         Name = entry.Name;
         Meta = string.Join(" · ", new[] { entry.IpAddress, entry.Mac, entry.IsOnline ? null : "poza siecią" }.Where(s => !string.IsNullOrEmpty(s)));
         HasLimit = entry.DownloadKbps is not null || entry.UploadKbps is not null;
+        IsPriority = entry.IsPriority;
         CurrentText = HasLimit
             ? $"Limit: ↓ {FormatMbps(entry.DownloadKbps) ?? "bez limitu"} · ↑ {FormatMbps(entry.UploadKbps) ?? "bez limitu"}"
             : "Bez limitu";
+        if (IsPriority)
+            CurrentText = "★ Priorytet · " + CurrentText;
 
         if (_dirty)
             return;
