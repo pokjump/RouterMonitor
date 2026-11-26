@@ -71,6 +71,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _polling.ConnectionProgressChanged += OnConnectionProgressChanged;
 
         _ = LoadInactiveDevicesAsync();
+        _ = LoadWifiRadiosAsync();
     }
 
     private void OnDataUpdated(RouterOverview overview, IReadOnlyList<NetworkDevice> devices)
@@ -343,7 +344,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             RateLimits.Remove(stale);
 
         SyncPriority();
-        ActiveLimitCount = RateLimits.Count(r => r.HasLimit) + (HasPriority ? 1 : 0);
+        ActiveLimitCount = RateLimits.Count(r => r.HasLimit || r.IsBlocked) + (HasPriority ? 1 : 0);
 
         if (_rateLimits.IsLoaded && !RateLimitStatus.StartsWith("Błąd", StringComparison.Ordinal))
         {
@@ -414,6 +415,100 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             row.IsBusy = false;
             SyncRateLimitRows();
+        }
+    }
+
+    /// <summary>Blocks or unblocks the row's device after asking - blocking cuts its internet off right away.</summary>
+    [RelayCommand]
+    private async Task ToggleBlockAsync(RateLimitRow? row)
+    {
+        if (row is null || row.IsBusy)
+            return;
+
+        var block = !row.IsBlocked;
+        var question = block
+            ? $"Zablokować internet dla urządzenia „{row.Name}”?\n\nUrządzenie zostanie w sieci domowej, ale straci dostęp do internetu, dopóki go nie odblokujesz. Blokada działa w routerze, także przy wyłączonym komputerze."
+            : $"Odblokować internet dla urządzenia „{row.Name}”?";
+        var confirmed = System.Windows.MessageBox.Show(question, block ? "Zablokuj internet" : "Odblokuj internet",
+            MessageBoxButton.YesNo, block ? MessageBoxImage.Warning : MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+        if (!confirmed)
+            return;
+
+        row.IsBusy = true;
+        row.Message = (block ? "Blokowanie..." : "Odblokowywanie...") + " (router odpowiada wolno, to może potrwać kilka minut)";
+        try
+        {
+            await _rateLimits.SetBlockedAsync(row.Mac, block);
+            row.Message = block ? "Internet zablokowany." : "Internet odblokowany.";
+            _logger.LogWarning("{Action} internet dla {Name} ({Mac}).", block ? "Zablokowano" : "Odblokowano", row.Name, row.Mac);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Nie udało się zmienić blokady dla {Name} ({Mac}).", row.Name, row.Mac);
+            row.Message = $"Błąd: {ex.Message}";
+        }
+        finally
+        {
+            row.IsBusy = false;
+            SyncRateLimitRows();
+        }
+    }
+
+    // ---- Wi-Fi on/off (Zarządzanie) ----
+
+    public ObservableCollection<WifiRadioRow> WifiRadios { get; } = [];
+    [ObservableProperty] private string wifiStatusMessage = "Wczytywanie stanu Wi-Fi...";
+
+    [RelayCommand]
+    private async Task LoadWifiRadiosAsync()
+    {
+        try
+        {
+            var radios = await _provider.GetWifiRadiosAsync();
+            WifiRadios.Clear();
+            foreach (var radio in radios)
+                WifiRadios.Add(new WifiRadioRow(radio));
+            WifiStatusMessage = radios.Count == 0 ? "Router nie pokazał żadnej sieci Wi-Fi." : "";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Nie udało się wczytać stanu Wi-Fi.");
+            WifiStatusMessage = $"Błąd wczytywania: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task ToggleWifiAsync(WifiRadioRow? row)
+    {
+        if (row is null || row.IsBusy)
+            return;
+
+        var enable = !row.Enabled;
+        var question = enable
+            ? $"Włączyć sieć Wi-Fi {row.Band} ({row.Ssid})?"
+            : $"Wyłączyć sieć Wi-Fi {row.Band} ({row.Ssid})?\n\nWszystkie urządzenia połączone z tą siecią stracą połączenie. Jeśli ten komputer albo telefon jest na tej sieci, włączysz ją z powrotem tylko z urządzenia podłączonego inaczej (kabel albo druga sieć Wi-Fi).";
+        var confirmed = System.Windows.MessageBox.Show(question, enable ? "Włącz Wi-Fi" : "Wyłącz Wi-Fi",
+            MessageBoxButton.YesNo, enable ? MessageBoxImage.Question : MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+        if (!confirmed)
+            return;
+
+        row.IsBusy = true;
+        row.Message = enable ? "Włączanie..." : "Wyłączanie...";
+        try
+        {
+            await _provider.SetWifiRadioEnabledAsync(row.Id, enable);
+            _logger.LogWarning("{Action} Wi-Fi {Band} na żądanie użytkownika.", enable ? "Włączono" : "Wyłączono", row.Band);
+            row.Enabled = enable;
+            row.Message = enable ? "Wi-Fi włączone." : "Wi-Fi wyłączone.";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Nie udało się zmienić stanu Wi-Fi {Band}.", row.Band);
+            row.Message = $"Błąd: {ex.Message}";
+        }
+        finally
+        {
+            row.IsBusy = false;
         }
     }
 

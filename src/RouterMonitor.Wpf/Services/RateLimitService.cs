@@ -5,7 +5,7 @@ using RouterMonitor.Core.Models;
 namespace RouterMonitor.Wpf.Services;
 
 /// <summary>One row of the "Limity" view: an online device and/or a device that has a limit or priority.</summary>
-public sealed record RateLimitEntry(string Mac, string Name, string? IpAddress, bool IsOnline, int? DownloadKbps, int? UploadKbps, bool IsPriority);
+public sealed record RateLimitEntry(string Mac, string Name, string? IpAddress, bool IsOnline, int? DownloadKbps, int? UploadKbps, bool IsPriority, bool IsBlocked);
 
 /// <summary>The priority device as shown in the UI (name resolved from the device list).</summary>
 public sealed record PriorityInfo(string Mac, string Name, string? IpAddress, bool IsOnline, int? OthersDownloadKbps, int? OthersUploadKbps);
@@ -25,6 +25,7 @@ public sealed class RateLimitService
 
     private IReadOnlyList<DeviceRateLimit>? _limits;
     private DevicePriority? _priority;
+    private IReadOnlyList<DeviceBlock> _blocks = [];
     private IReadOnlyList<NetworkDevice> _onlineDevices = [];
     private readonly Dictionary<string, string> _names = new(StringComparer.OrdinalIgnoreCase);
     private int _ipSyncRunning;
@@ -48,25 +49,31 @@ public sealed class RateLimitService
             var limits = (_limits ?? []).ToDictionary(l => l.Mac, StringComparer.OrdinalIgnoreCase);
             var priorityMac = _priority?.Mac;
             bool IsPriority(string mac) => string.Equals(mac, priorityMac, StringComparison.OrdinalIgnoreCase);
+            var blocked = _blocks.Select(b => b.Mac).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var rows = new List<RateLimitEntry>();
 
             foreach (var device in _onlineDevices.Where(d => !string.IsNullOrWhiteSpace(d.MacAddress)))
             {
                 limits.Remove(device.MacAddress!, out var limit);
                 rows.Add(new RateLimitEntry(device.MacAddress!, device.Name, CleanIp(device.IpAddress), true,
-                    limit?.DownloadKbps, limit?.UploadKbps, IsPriority(device.MacAddress!)));
+                    limit?.DownloadKbps, limit?.UploadKbps, IsPriority(device.MacAddress!), blocked.Contains(device.MacAddress!)));
             }
 
             foreach (var limit in limits.Values)
                 rows.Add(new RateLimitEntry(limit.Mac, _names.GetValueOrDefault(limit.Mac) ?? limit.Mac, limit.IpAddress, false,
-                    limit.DownloadKbps, limit.UploadKbps, IsPriority(limit.Mac)));
+                    limit.DownloadKbps, limit.UploadKbps, IsPriority(limit.Mac), blocked.Contains(limit.Mac)));
 
             if (_priority is not null && !rows.Any(r => r.IsPriority))
                 rows.Add(new RateLimitEntry(_priority.Mac, _names.GetValueOrDefault(_priority.Mac) ?? _priority.Mac, _priority.IpAddress, false,
-                    null, null, true));
+                    null, null, true, blocked.Contains(_priority.Mac)));
+
+            foreach (var block in _blocks.Where(b => !rows.Any(r => string.Equals(r.Mac, b.Mac, StringComparison.OrdinalIgnoreCase))))
+                rows.Add(new RateLimitEntry(block.Mac, _names.GetValueOrDefault(block.Mac) ?? block.Mac, block.IpAddress, false,
+                    null, null, false, true));
 
             return rows
-                .OrderByDescending(r => r.IsPriority)
+                .OrderByDescending(r => r.IsBlocked)
+                .ThenByDescending(r => r.IsPriority)
                 .ThenByDescending(r => r.DownloadKbps is not null || r.UploadKbps is not null)
                 .ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
@@ -141,6 +148,30 @@ public sealed class RateLimitService
         }
     }
 
+    /// <summary>Cuts off (or with <paramref name="blocked"/> false, restores) the device's internet access.</summary>
+    public async Task SetBlockedAsync(string mac, bool blocked, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (blocked)
+            {
+                var ip = CurrentIp(mac)
+                    ?? throw new InvalidOperationException("Urządzenie musi być teraz w sieci, żeby je zablokować (potrzebny jest jego adres IP).");
+                await _provider.BlockDeviceAsync(mac, ip, cancellationToken);
+            }
+            else
+            {
+                await _provider.UnblockDeviceAsync(mac, cancellationToken);
+            }
+        }
+        finally
+        {
+            await ReloadAfterChangeAsync();
+            _gate.Release();
+        }
+    }
+
     public async Task RemovePriorityAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);
@@ -172,10 +203,12 @@ public sealed class RateLimitService
     {
         var limits = await _provider.GetRateLimitsAsync(cancellationToken);
         var priority = await _provider.GetPriorityAsync(cancellationToken);
+        var blocks = await _provider.GetBlockedDevicesAsync(cancellationToken);
         lock (_stateLock)
         {
             _limits = limits;
             _priority = priority;
+            _blocks = blocks;
         }
         Changed?.Invoke();
     }
@@ -188,6 +221,7 @@ public sealed class RateLimitService
             if (device is not null)
                 return CleanIp(device.IpAddress);
             return _limits?.FirstOrDefault(l => string.Equals(l.Mac, mac, StringComparison.OrdinalIgnoreCase))?.IpAddress
+                ?? _blocks.FirstOrDefault(b => string.Equals(b.Mac, mac, StringComparison.OrdinalIgnoreCase))?.IpAddress
                 ?? (string.Equals(_priority?.Mac, mac, StringComparison.OrdinalIgnoreCase) ? _priority!.IpAddress : null);
         }
     }
@@ -205,7 +239,7 @@ public sealed class RateLimitService
         _ = SyncMovedDevicesAsync();
     }
 
-    /// <summary>Moves limits/priority whose device came back on a different IP; also loads them on first poll.</summary>
+    /// <summary>Moves blocks/limits/priority whose device came back on a different IP; also loads them on first poll.</summary>
     private async Task SyncMovedDevicesAsync()
     {
         if (Interlocked.Exchange(ref _ipSyncRunning, 1) == 1)
@@ -218,6 +252,7 @@ public sealed class RateLimitService
 
             List<(DeviceRateLimit Limit, string NewIp)> moved;
             DevicePriority? movedPriority = null;
+            List<DeviceBlock> movedBlocks;
             lock (_stateLock)
             {
                 moved = (_limits ?? [])
@@ -229,6 +264,17 @@ public sealed class RateLimitService
                 if (_priority is { OthersDownloadKbps: not null, OthersUploadKbps: not null }
                     && CurrentIpUnlocked(_priority.Mac) is { } priorityIp && priorityIp != _priority.IpAddress)
                     movedPriority = _priority;
+
+                movedBlocks = _blocks
+                    .Where(b => CurrentIpUnlocked(b.Mac) is { } newIp && newIp != b.IpAddress)
+                    .ToList();
+            }
+
+            // Blocks first: a blocked device on a new IP would otherwise be back online.
+            foreach (var block in movedBlocks)
+            {
+                _logger.LogWarning("Zablokowane urządzenie {Mac} zmieniło adres IP z {Old} - przenoszenie blokady.", block.Mac, block.IpAddress);
+                await SetBlockedAsync(block.Mac, true);
             }
 
             foreach (var (limit, newIp) in moved)

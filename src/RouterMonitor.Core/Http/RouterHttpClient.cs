@@ -51,7 +51,7 @@ public sealed class RouterHttpClient : IDisposable
         return await response.Content.ReadAsStringAsync(cancellationToken);
     }
 
-    public async Task<string> PostFormAsync(string path, IReadOnlyDictionary<string, string> fields, CancellationToken cancellationToken = default, TimeSpan? timeout = null)
+    public async Task<string> PostFormAsync(string path, IEnumerable<KeyValuePair<string, string>> fields, CancellationToken cancellationToken = default, TimeSpan? timeout = null)
     {
         using var response = await SendWithRetryAsync(
             path,
