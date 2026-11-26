@@ -99,6 +99,10 @@
   .note { color: var(--muted); font-size: 13px; margin: 8px 0; }
   .msg { font-size: 13px; color: var(--muted); margin: 8px 0; min-height: 1.4em; }
 
+  .speed { margin-left: auto; padding-left: 10px; text-align: right; font-size: 12.5px; color: var(--muted);
+           font-variant-numeric: tabular-nums; white-space: nowrap; align-self: center; }
+  .speed.on { color: var(--accent); font-weight: 600; }
+
   /* Limits */
   .limit { padding: 12px; border-top: 1px solid var(--border); }
   .limit:first-child { border-top: 0; }
@@ -190,6 +194,7 @@
       <div id="wifi" class="tiles" style="margin-top:10px"></div>
 
       <h2>Urządzenia w sieci <span id="device-count" class="sub" style="display:inline"></span></h2>
+      <div id="usage-note" class="note"></div>
       <div id="devices" class="list"><div class="empty">Brak danych.</div></div>
     </section>
 
@@ -350,9 +355,25 @@
         const main = el('div', 'row-main');
         main.append(el('div', 'row-name', d.name), el('div', 'row-meta', meta([d.ip, d.mac])), el('div', 'row-meta', d.connection || ''));
         row.append(main);
+        const busy = (d.downBps || 0) >= 100000 || (d.upBps || 0) >= 100000;
+        const speed = el('div', 'speed' + (busy ? ' on' : ''));
+        speed.append(el('div', '', '↓ ' + rate(d.downBps)), el('div', '', '↑ ' + rate(d.upBps)));
+        row.append(speed);
         return row;
       }));
     }
+    $('usage-note').textContent = s.usageUpdated
+      ? 'Bieżące zużycie internetu · odczyt ' + s.usageUpdated
+      : 'Pomiar prędkości urządzeń: pierwszy odczyt za ok. 10–20 s...';
+  }
+
+  // Bits per second → "2,9 Mb/s" / "850 kb/s" / "0"; null = not measured yet.
+  function rate(bps) {
+    if (bps == null) return '–';
+    if (bps < 1000) return '0';
+    if (bps < 1e6) return Math.round(bps / 1000) + ' kb/s';
+    if (bps < 1e7) return (bps / 1e6).toFixed(1).replace('.', ',') + ' Mb/s';
+    return Math.round(bps / 1e6) + ' Mb/s';
   }
 
   async function refresh() {

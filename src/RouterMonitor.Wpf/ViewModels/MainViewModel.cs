@@ -15,6 +15,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly PollingService _polling;
     private readonly TrayIconService _tray;
     private readonly RateLimitService _rateLimits;
+    private readonly TrafficUsageService _usage;
     private readonly ILogger<MainViewModel> _logger;
 
     [ObservableProperty] private string model = "–";
@@ -35,7 +36,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private int connectionProgress;
     [ObservableProperty] private string connectionStageText = "Łączenie z routerem...";
 
-    public ObservableCollection<NetworkDevice> Devices { get; } = [];
+    public ObservableCollection<DeviceRow> Devices { get; } = [];
+
+    /// <summary>Caption above the per-device speeds, e.g. "Pomiar co 10 s · 17:42:05".</summary>
+    [ObservableProperty] private string usageStatus = "Pomiar prędkości: oczekiwanie na pierwszy odczyt...";
     public ObservableCollection<WifiBand> WifiBands { get; } = [];
     public ObservableCollection<ManagedDeviceRow> InactiveDevices { get; } = [];
 
@@ -49,8 +53,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string webAccessPin = "–";
     [ObservableProperty] private string webAccessStatus = "Uruchamianie...";
 
-    public MainViewModel(IRouterProvider provider, PollingService polling, TrayIconService tray, RateLimitService rateLimits, ILogger<MainViewModel> logger)
+    public MainViewModel(IRouterProvider provider, PollingService polling, TrayIconService tray, RateLimitService rateLimits, TrafficUsageService usage, ILogger<MainViewModel> logger)
     {
+        _usage = usage;
+        _usage.Updated += OnUsageUpdated;
         _provider = provider;
         _polling = polling;
         _tray = tray;
@@ -83,14 +89,31 @@ public partial class MainViewModel : ObservableObject, IDisposable
             IsOnline = true;
             LastUpdatedText = DateTime.Now.ToString("HH:mm:ss");
 
+            var usage = _usage.UpdatedAt is null ? null : _usage.Current;
             Devices.Clear();
             foreach (var device in devices.OrderBy(d => d.Name))
-                Devices.Add(device);
+            {
+                var row = new DeviceRow(device);
+                row.ApplyUsage(usage);
+                Devices.Add(row);
+            }
 
             WifiBands.Clear();
             foreach (var section in overview.Sections.Where(s => s.Title.Contains("wifi", StringComparison.OrdinalIgnoreCase)))
                 WifiBands.Add(WifiBand.FromSection(section));
 
+        });
+    }
+
+    public void SetWindowVisible(bool visible) => _usage.WindowVisible = visible;
+
+    private void OnUsageUpdated(IReadOnlyDictionary<string, DeviceUsage> usage)
+    {
+        System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            foreach (var row in Devices)
+                row.ApplyUsage(usage);
+            UsageStatus = $"Bieżące zużycie internetu na urządzenie · ostatni odczyt {DateTime.Now:HH:mm:ss}";
         });
     }
 
@@ -500,5 +523,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _polling.DevicesDisconnected -= OnDevicesDisconnected;
         _polling.ConnectionProgressChanged -= OnConnectionProgressChanged;
         _rateLimits.Changed -= OnRateLimitsChanged;
+        _usage.Updated -= OnUsageUpdated;
     }
 }
