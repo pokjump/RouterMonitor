@@ -16,6 +16,7 @@ public partial class App : System.Windows.Application
     private ILoggerFactory? _loggerFactory;
     private IRouterProvider? _provider;
     private PollingService? _polling;
+    private TrafficUsageService? _usage;
     private TrayIconService? _tray;
     private WebServer? _webServer;
     private MainWindow? _mainWindow;
@@ -60,7 +61,8 @@ public partial class App : System.Windows.Application
         _tray.ExitRequested += OnTrayExitRequested;
 
         var rateLimits = new RateLimitService(_provider, _polling, _loggerFactory.CreateLogger<RateLimitService>());
-        var viewModel = new MainViewModel(_provider, _polling, _tray, rateLimits, _loggerFactory.CreateLogger<MainViewModel>());
+        _usage = new TrafficUsageService(_provider, _loggerFactory.CreateLogger<TrafficUsageService>());
+        var viewModel = new MainViewModel(_provider, _polling, _tray, rateLimits, _usage, _loggerFactory.CreateLogger<MainViewModel>());
         _mainWindow.DataContext = viewModel;
 
         _polling.PollFailed += ex => _loggerFactory.CreateLogger<App>().LogError(ex, "Odpytywanie nieudane.");
@@ -82,7 +84,7 @@ public partial class App : System.Windows.Application
         }
 
         var pin = settings.WebPin!;
-        _webServer = new WebServer(_provider!, _polling!, rateLimits, settings.WebServerPort, pin, _loggerFactory!.CreateLogger<WebServer>());
+        _webServer = new WebServer(_provider!, _polling!, rateLimits, _usage!, settings.WebServerPort, pin, _loggerFactory!.CreateLogger<WebServer>());
         try
         {
             await _webServer.StartAsync();
@@ -120,6 +122,9 @@ public partial class App : System.Windows.Application
     {
         if (_webServer is not null)
             await _webServer.DisposeAsync();
+
+        if (_usage is not null)
+            await _usage.DisposeAsync();
 
         if (_polling is not null)
             await _polling.DisposeAsync();

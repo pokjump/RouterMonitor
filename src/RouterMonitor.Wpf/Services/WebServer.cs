@@ -28,6 +28,7 @@ public sealed class WebServer : IAsyncDisposable
     private readonly IRouterProvider _provider;
     private readonly PollingService _polling;
     private readonly RateLimitService _rateLimits;
+    private readonly TrafficUsageService _usage;
     private readonly ILogger<WebServer> _logger;
     private readonly int _port;
     private readonly string _pin;
@@ -46,11 +47,12 @@ public sealed class WebServer : IAsyncDisposable
 
     private WebApplication? _app;
 
-    public WebServer(IRouterProvider provider, PollingService polling, RateLimitService rateLimits, int port, string pin, ILogger<WebServer> logger)
+    public WebServer(IRouterProvider provider, PollingService polling, RateLimitService rateLimits, TrafficUsageService usage, int port, string pin, ILogger<WebServer> logger)
     {
         _provider = provider;
         _polling = polling;
         _rateLimits = rateLimits;
+        _usage = usage;
         _port = port;
         _pin = pin;
         _logger = logger;
@@ -151,7 +153,12 @@ public sealed class WebServer : IAsyncDisposable
             return Results.Ok();
         });
 
-        app.MapGet("/api/state", () => Results.Json(BuildState()));
+        // The phone view polls this every few seconds while open - that's what keeps per-device speeds being measured.
+        app.MapGet("/api/state", () =>
+        {
+            _usage.Touch();
+            return Results.Json(BuildState());
+        });
 
         app.MapPost("/api/retry", async (CancellationToken ct) =>
         {
@@ -302,6 +309,7 @@ public sealed class WebServer : IAsyncDisposable
         lock (_stateLock)
         {
             var o = _overview;
+            var usage = _usage.UpdatedAt is null ? null : _usage.Current;
             return new
             {
                 online = _isOnline,
@@ -322,7 +330,21 @@ public sealed class WebServer : IAsyncDisposable
                         .Select(WifiBand.FromSection)
                         .Select(b => new { title = b.Title, ssid = b.Ssid, encryption = b.Encryption })
                         .ToArray(),
-                devices = _devices.OrderBy(d => d.Name).Select(ToDto).ToArray(),
+                devices = _devices.OrderBy(d => d.Name).Select(d =>
+                {
+                    var u = TrafficUsageService.Lookup(usage, d.IpAddress);
+                    return new
+                    {
+                        hostId = d.HostId,
+                        name = d.Name,
+                        ip = d.IpAddress,
+                        mac = d.MacAddress,
+                        connection = d.ConnectionType,
+                        downBps = u?.DownloadBps,
+                        upBps = u?.UploadBps,
+                    };
+                }).ToArray(),
+                usageUpdated = _usage.UpdatedAt?.ToLocalTime().ToString("HH:mm:ss"),
             };
         }
     }

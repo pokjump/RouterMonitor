@@ -377,6 +377,7 @@
                                     </Border>
                                 </StackPanel>
                             </DockPanel>
+                            <TextBlock Text="{Binding UsageStatus}" Style="{StaticResource Caption}" Margin="2,-4,0,8" />
 
                             <Border Style="{StaticResource GlassCard}" Padding="0,4">
                                 <Grid>
@@ -388,22 +389,46 @@
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="30" />
                                                             <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="150" />
                                                             <ColumnDefinition Width="Auto" />
                                                             <ColumnDefinition Width="140" />
                                                         </Grid.ColumnDefinitions>
                                                         <Border Width="30" Height="30" CornerRadius="15" Background="#1F0A84FF">
-                                                            <TextBlock Text="{Binding Converter={StaticResource DeviceGlyph}}" Style="{StaticResource Icon}" FontSize="14" Foreground="{StaticResource Brush.Accent}" />
+                                                            <TextBlock Text="{Binding Device, Converter={StaticResource DeviceGlyph}}" Style="{StaticResource Icon}" FontSize="14" Foreground="{StaticResource Brush.Accent}" />
                                                         </Border>
                                                         <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
                                                             <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
                                                             <TextBlock Text="{Binding ConnectionType}" FontSize="11.5" Foreground="{StaticResource Brush.TextSecondary}" TextTrimming="CharacterEllipsis"
                                                                        Visibility="{Binding ConnectionType, Converter={StaticResource TextToVis}}" />
                                                         </StackPanel>
-                                                        <Border Grid.Column="2" Background="#1AFFFFFF" CornerRadius="10" Padding="8,3" VerticalAlignment="Center"
+                                                        <!-- Live internet throughput: download / upload -->
+                                                        <StackPanel Grid.Column="2" Margin="0,0,12,0" VerticalAlignment="Center" ToolTip="Bieżące zużycie internetu (pobieranie / wysyłanie)">
+                                                            <StackPanel.Resources>
+                                                                <Style x:Key="UsageText" TargetType="TextBlock">
+                                                                    <Setter Property="FontFamily" Value="{StaticResource Font.Mono}" />
+                                                                    <Setter Property="FontSize" Value="11.5" />
+                                                                    <Setter Property="HorizontalAlignment" Value="Right" />
+                                                                    <Setter Property="Foreground" Value="{StaticResource Brush.TextTertiary}" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                            <Setter Property="Foreground" Value="{StaticResource Brush.Accent}" />
+                                                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </StackPanel.Resources>
+                                                            <TextBlock Style="{StaticResource UsageText}">
+                                                                <Run Text="↓ " /><Run Text="{Binding DownloadText, Mode=OneWay}" />
+                                                            </TextBlock>
+                                                            <TextBlock Style="{StaticResource UsageText}">
+                                                                <Run Text="↑ " /><Run Text="{Binding UploadText, Mode=OneWay}" />
+                                                            </TextBlock>
+                                                        </StackPanel>
+                                                        <Border Grid.Column="3" Background="#1AFFFFFF" CornerRadius="10" Padding="8,3" VerticalAlignment="Center"
                                                                 Visibility="{Binding IpAddress, Converter={StaticResource TextToVis}}">
                                                             <TextBox Text="{Binding IpAddress, Mode=OneWay}" Style="{StaticResource SelectableText}" FontFamily="{StaticResource Font.Mono}" FontSize="11.5" />
                                                         </Border>
-                                                        <TextBox Grid.Column="3" Text="{Binding MacAddress, Mode=OneWay}" Style="{StaticResource SelectableText}" FontFamily="{StaticResource Font.Mono}"
+                                                        <TextBox Grid.Column="4" Text="{Binding MacAddress, Mode=OneWay}" Style="{StaticResource SelectableText}" FontFamily="{StaticResource Font.Mono}"
                                                                  FontSize="11.5" Foreground="{StaticResource Brush.TextSecondary}" HorizontalAlignment="Right" />
                                                     </Grid>
                                                 </Border>

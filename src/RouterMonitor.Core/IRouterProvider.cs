@@ -52,5 +52,11 @@ public interface IRouterProvider
     /// <summary>Removes the priority device's entries (other devices are no longer held back).</summary>
     Task RemovePriorityAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Every flow currently in the router's connection table with its byte counters so far. Two
+    /// snapshots diffed per flow give each device's current internet throughput.
+    /// </summary>
+    Task<IReadOnlyList<ConnectionCounter>> GetConnectionCountersAsync(CancellationToken cancellationToken = default);
+
     Task LogoutAsync(CancellationToken cancellationToken = default);
 }

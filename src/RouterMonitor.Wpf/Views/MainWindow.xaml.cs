@@ -33,7 +33,12 @@ public partial class MainWindow : Window
         DataContextChanged += OnDataContextChanged;
         SourceInitialized += (_, _) => ApplyDarkTitleBar();
         DetailArea.SizeChanged += (_, _) => UpdateAdaptiveColumns();
+        // Per-device speeds are only measured while someone looks at them.
+        IsVisibleChanged += (_, _) => UpdateUsageDemand();
+        StateChanged += (_, _) => UpdateUsageDemand();
     }
+
+    private void UpdateUsageDemand() => _vm?.SetWindowVisible(IsVisible && WindowState != WindowState.Minimized);
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
@@ -63,6 +68,7 @@ public partial class MainWindow : Window
         DevicesList.ItemsSource = _devicesView;
         _vm.Devices.CollectionChanged += OnDevicesChanged;
         UpdateDevicesEmptyState();
+        UpdateUsageDemand();
     }
 
     private void OnDevicesChanged(object? sender, NotifyCollectionChangedEventArgs e) => UpdateDevicesEmptyState();
@@ -70,7 +76,7 @@ public partial class MainWindow : Window
     private bool MatchesSearch(object item)
     {
         var q = DeviceSearchBox.Text.Trim();
-        if (q.Length == 0 || item is not NetworkDevice d)
+        if (q.Length == 0 || item is not DeviceRow d)
             return true;
 
         return Contains(d.Name) || Contains(d.IpAddress) || Contains(d.MacAddress) || Contains(d.ConnectionType);
