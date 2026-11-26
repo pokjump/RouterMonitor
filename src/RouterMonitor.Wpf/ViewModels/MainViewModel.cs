@@ -42,6 +42,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string manageStatusMessage = "";
     public ObservableCollection<RateLimitRow> RateLimits { get; } = [];
     [ObservableProperty] private string rateLimitStatus = "Wczytywanie limitów z routera...";
+    /// <summary>Devices with a limit plus the priority device; shown as the "Limity" sidebar badge.</summary>
+    [ObservableProperty] private int activeLimitCount;
 
     [ObservableProperty] private string webAccessUrl = "–";
     [ObservableProperty] private string webAccessPin = "–";
@@ -318,6 +320,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             RateLimits.Remove(stale);
 
         SyncPriority();
+        ActiveLimitCount = RateLimits.Count(r => r.HasLimit) + (HasPriority ? 1 : 0);
 
         if (_rateLimits.IsLoaded && !RateLimitStatus.StartsWith("Błąd", StringComparison.Ordinal))
         {
