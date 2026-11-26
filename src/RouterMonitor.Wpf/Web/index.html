@@ -119,6 +119,13 @@
   .limit-actions.two { grid-template-columns: 1fr 1fr; }
   .limit-msg { font-size: 13px; color: var(--muted); margin-top: 6px; }
   .limit-msg.err { color: var(--danger); }
+  .limit-current.blocked { color: var(--danger); font-weight: 600; }
+  .wifi-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
+  .wifi-row:first-child { border-top: 0; }
+  .wifi-row .grow { flex: 1; min-width: 0; }
+  .wifi-row .btn { min-width: 96px; }
+  .wifi-state { font-size: 13px; font-weight: 600; color: var(--accent); }
+  .wifi-state.off { color: var(--danger); }
   .tile.prio { margin: 10px 0; }
   .tile.prio .value { font-size: 15px; }
 
@@ -225,6 +232,13 @@
       <div class="tile">
         <button id="reboot" class="btn danger block">Uruchom ponownie router</button>
         <div class="note">Router zrestartuje się natychmiast - internet i WiFi będą niedostępne przez chwilę.</div>
+      </div>
+
+      <h2>Sygnał Wi-Fi</h2>
+      <div class="tile">
+        <div id="wifi-radios"><div class="empty">Wczytywanie...</div></div>
+        <div id="wifi-msg" class="note"></div>
+        <div class="note">Każda zmiana wymaga potwierdzenia. Jeśli ten telefon jest na sieci, którą wyłączysz, straci połączenie z aplikacją.</div>
       </div>
 
       <h2>Nieaktywne urządzenia</h2>
@@ -413,6 +427,7 @@
     });
     window.scrollTo(0, 0);
     if (name === 'manage' && !inactiveLoaded) loadInactive();
+    if (name === 'manage' && !wifiLoaded) loadWifi();
     if (name === 'limits' && !limitsLoaded) loadLimits(false);
   }
   document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => selectTab(b.dataset.tab)));
@@ -458,12 +473,20 @@
     const save = el('button', 'btn primary', 'Zapisz');
     const remove = el('button', 'btn', 'Usuń limit');
     const prio = el('button', 'btn', '★ Priorytet');
+    const block = el('button', 'btn danger', '⛔ Zablokuj internet');
     actions.append(save, remove);
     const msg = el('div', 'limit-msg');
-    box.append(name, meta, cur, inputs, actions, prio, msg);
-    prio.style.marginTop = '8px';
-    prio.style.width = '100%';
-    row.el = { box, name, meta, cur, din, uin, save, remove, prio, actions, msg };
+    box.append(name, meta, cur, inputs, actions, prio, block, msg);
+    [prio, block].forEach(b => { b.style.marginTop = '8px'; b.style.width = '100%'; });
+    row.el = { box, name, meta, cur, din, uin, save, remove, prio, block, actions, msg };
+    block.addEventListener('click', () => {
+      const blocking = !row.entry.blocked;
+      const q = blocking
+        ? 'Zablokować internet dla ' + row.entry.name + '?\n\nUrządzenie zostanie w sieci domowej, ale straci dostęp do internetu, dopóki go nie odblokujesz.'
+        : 'Odblokować internet dla ' + row.entry.name + '?';
+      if (!confirm(q)) return;
+      changeBlock(row, blocking);
+    });
     prio.addEventListener('click', () => {
       if (!confirm('Dać priorytet urządzeniu ' + row.entry.name + '? Pozostałe urządzenia razem dostaną limit z ramki „Priorytet”.')) return;
       changePriority(row.entry.mac);
@@ -490,8 +513,12 @@
     const has = e.downKbps != null || e.upKbps != null;
     x.name.textContent = e.name;
     x.meta.textContent = meta2(e);
-    x.cur.textContent = (e.priority ? '★ Priorytet · ' : '') + currentText(e);
+    x.cur.textContent = (e.blocked ? '⛔ Internet zablokowany · ' : '') + (e.priority ? '★ Priorytet · ' : '') + currentText(e);
     x.cur.classList.toggle('on', has || e.priority);
+    x.cur.classList.toggle('blocked', !!e.blocked);
+    x.block.textContent = e.blocked ? 'Odblokuj internet' : '⛔ Zablokuj internet';
+    x.block.classList.toggle('danger', !e.blocked);
+    x.block.disabled = row.busy;
     x.prio.classList.toggle('hidden', !!e.priority);
     x.prio.disabled = prioBusy;
     x.remove.classList.toggle('hidden', !has);
@@ -605,7 +632,67 @@
     }
   }
 
+  async function changeBlock(row, blocked) {
+    row.busy = true;
+    updateLimitRow(row);
+    setRowMsg(row, (blocked ? 'Blokowanie...' : 'Odblokowywanie...') + ' (to może potrwać kilka minut)');
+    try {
+      await api('/api/block', { method: 'POST', body: JSON.stringify({ mac: row.entry.mac, blocked }) });
+      setRowMsg(row, blocked ? 'Internet zablokowany.' : 'Internet odblokowany.');
+    } catch (err) {
+      if (err instanceof Unauthorized) { row.busy = false; return showLogin(); }
+      setRowMsg(row, 'Błąd: ' + err.message, true);
+    } finally {
+      row.busy = false;
+      await loadLimits(false);
+    }
+  }
+
   $('limits-refresh').addEventListener('click', () => loadLimits(true));
+
+  // ---- Wi-Fi on/off ----
+  let wifiLoaded = false;
+
+  async function loadWifi() {
+    try {
+      renderWifi(await api('/api/wifi'));
+      wifiLoaded = true;
+      $('wifi-msg').textContent = '';
+    } catch (err) {
+      if (err instanceof Unauthorized) return showLogin();
+      $('wifi-msg').textContent = 'Błąd wczytywania Wi-Fi: ' + err.message;
+    }
+  }
+
+  function renderWifi(radios) {
+    const list = $('wifi-radios');
+    if (!radios.length) { list.replaceChildren(el('div', 'empty', 'Brak sieci Wi-Fi.')); return; }
+    list.replaceChildren(...radios.map(r => {
+      const row = el('div', 'wifi-row');
+      const info = el('div', 'grow');
+      info.append(el('div', 'row-name', r.band + (r.ssid ? ' · ' + r.ssid : '')),
+                  el('div', 'wifi-state' + (r.enabled ? '' : ' off'), r.enabled ? 'Włączona' : 'Wyłączona'));
+      const btn = el('button', 'btn' + (r.enabled ? '' : ' primary'), r.enabled ? 'Wyłącz' : 'Włącz');
+      btn.addEventListener('click', async () => {
+        const q = r.enabled
+          ? 'Wyłączyć sieć Wi-Fi ' + r.band + ' (' + r.ssid + ')?\n\nWszystkie urządzenia na tej sieci stracą połączenie - także ten telefon, jeśli jest na niej.'
+          : 'Włączyć sieć Wi-Fi ' + r.band + ' (' + r.ssid + ')?';
+        if (!confirm(q)) return;
+        btn.disabled = true;
+        $('wifi-msg').textContent = (r.enabled ? 'Wyłączanie ' : 'Włączanie ') + r.band + '...';
+        try {
+          await api('/api/wifi', { method: 'POST', body: JSON.stringify({ id: r.id, enabled: !r.enabled }) });
+          $('wifi-msg').textContent = 'Wi-Fi ' + r.band + (r.enabled ? ' wyłączone.' : ' włączone.');
+        } catch (err) {
+          if (err instanceof Unauthorized) return showLogin();
+          $('wifi-msg').textContent = 'Błąd: ' + err.message;
+        }
+        await loadWifi();
+      });
+      row.append(info, btn);
+      return row;
+    }));
+  }
 
   // ---- Management ----
   $('reboot').addEventListener('click', async () => {

@@ -62,11 +62,23 @@ internal static partial class QosPageParser
     /// </summary>
     public static Dictionary<string, string> ReadFormDefaults(string html)
     {
+        var fields = new Dictionary<string, string>();
+        foreach (var (name, value) in ReadFormFields(html))
+            fields[name] = value;
+        return fields;
+    }
+
+    /// <summary>
+    /// Like <see cref="ReadFormDefaults"/>, but keeps every value in form order - forms with several
+    /// same-named checkboxes (e.g. the Wi-Fi page's "wpsMode") need all of them resent.
+    /// </summary>
+    public static List<KeyValuePair<string, string>> ReadFormFields(string html)
+    {
         var doc = Load(html);
         var form = doc.DocumentNode.SelectSingleNode("//form[@method='post']")
             ?? throw new InvalidOperationException("Na stronie routera nie znaleziono formularza do zapisu.");
 
-        var fields = new Dictionary<string, string>();
+        var fields = new List<KeyValuePair<string, string>>();
         foreach (var input in form.SelectNodes(".//input[@name]") ?? Enumerable.Empty<HtmlNode>())
         {
             var name = input.GetAttributeValue("name", "");
@@ -78,10 +90,10 @@ internal static partial class QosPageParser
                     break;
                 case "radio" or "checkbox":
                     if (input.Attributes.Contains("checked"))
-                        fields[name] = type == "checkbox" && value == "" ? "on" : value;
+                        fields.Add(new(name, type == "checkbox" && value == "" ? "on" : value));
                     break;
                 default:
-                    fields[name] = value;
+                    fields.Add(new(name, value));
                     break;
             }
         }
@@ -92,7 +104,7 @@ internal static partial class QosPageParser
             // attribute from the select's descendants rather than relying on their text.
             var options = select.SelectNodes(".//option") ?? Enumerable.Empty<HtmlNode>();
             var chosen = options.FirstOrDefault(o => o.Attributes.Contains("selected")) ?? options.FirstOrDefault();
-            fields[select.GetAttributeValue("name", "")] = chosen is null ? "" : HtmlEntity.DeEntitize(chosen.GetAttributeValue("value", ""));
+            fields.Add(new(select.GetAttributeValue("name", ""), chosen is null ? "" : HtmlEntity.DeEntitize(chosen.GetAttributeValue("value", ""))));
         }
 
         return fields;

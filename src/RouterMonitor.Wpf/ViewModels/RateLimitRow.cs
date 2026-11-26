@@ -27,6 +27,7 @@ public partial class RateLimitRow : ObservableObject
     [ObservableProperty] private string currentText = "";
     [ObservableProperty] private bool hasLimit;
     [ObservableProperty] private bool isPriority;
+    [ObservableProperty] private bool isBlocked;
     [ObservableProperty] private string downloadText = "";
     [ObservableProperty] private string uploadText = "";
     [ObservableProperty] private bool isBusy;
@@ -52,6 +53,9 @@ public partial class RateLimitRow : ObservableObject
             : "Bez limitu";
         if (IsPriority)
             CurrentText = "★ Priorytet · " + CurrentText;
+        IsBlocked = entry.IsBlocked;
+        if (IsBlocked)
+            CurrentText = "⛔ Internet zablokowany · " + CurrentText;
 
         if (_dirty)
             return;

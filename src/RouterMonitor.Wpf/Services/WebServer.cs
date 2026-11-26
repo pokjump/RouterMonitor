@@ -221,6 +221,7 @@ public sealed class WebServer : IAsyncDisposable
                 downKbps = e.DownloadKbps,
                 upKbps = e.UploadKbps,
                 priority = e.IsPriority,
+                blocked = e.IsBlocked,
             }));
         });
 
@@ -281,6 +282,58 @@ public sealed class WebServer : IAsyncDisposable
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Nie udało się zmienić limitu prędkości dla {Mac} (żądanie z telefonu).", request.Mac);
+                return Results.Json(new { error = ex.Message }, statusCode: 502);
+            }
+        });
+
+        app.MapPost("/api/block", async (BlockRequest request, HttpContext context, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.Mac) || request.Blocked is null)
+                return Results.Json(new { error = "Nieprawidłowe dane blokady." }, statusCode: 400);
+
+            try
+            {
+                await _rateLimits.SetBlockedAsync(request.Mac, request.Blocked.Value, ct);
+                _logger.LogWarning("{Action} internet z telefonu ({Ip}) dla {Mac}.",
+                    request.Blocked.Value ? "Zablokowano" : "Odblokowano", context.Connection.RemoteIpAddress, request.Mac);
+                return Results.Ok();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Nie udało się zmienić blokady dla {Mac} (żądanie z telefonu).", request.Mac);
+                return Results.Json(new { error = ex.Message }, statusCode: 502);
+            }
+        });
+
+        app.MapGet("/api/wifi", async (CancellationToken ct) =>
+        {
+            try
+            {
+                var radios = await _provider.GetWifiRadiosAsync(ct);
+                return Results.Json(radios.Select(r => new { id = r.Id, band = r.Band, ssid = r.Ssid, enabled = r.Enabled }));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Nie udało się wczytać stanu Wi-Fi (żądanie z telefonu).");
+                return Results.Json(new { error = ex.Message }, statusCode: 502);
+            }
+        });
+
+        app.MapPost("/api/wifi", async (WifiRequest request, HttpContext context, CancellationToken ct) =>
+        {
+            if (request.Id is null || request.Enabled is null)
+                return Results.Json(new { error = "Nieprawidłowe dane Wi-Fi." }, statusCode: 400);
+
+            try
+            {
+                await _provider.SetWifiRadioEnabledAsync(request.Id.Value, request.Enabled.Value, ct);
+                _logger.LogWarning("{Action} Wi-Fi (if={Id}) z telefonu ({Ip}).",
+                    request.Enabled.Value ? "Włączono" : "Wyłączono", request.Id, context.Connection.RemoteIpAddress);
+                return Results.Ok();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Nie udało się zmienić stanu Wi-Fi (żądanie z telefonu).");
                 return Results.Json(new { error = ex.Message }, statusCode: 502);
             }
         });
@@ -440,6 +493,10 @@ public sealed class WebServer : IAsyncDisposable
     internal sealed record LoginRequest(string? Pin);
 
     internal sealed record RateLimitRequest(string? Mac, int? DownKbps, int? UpKbps);
+
+    internal sealed record BlockRequest(string? Mac, bool? Blocked);
+
+    internal sealed record WifiRequest(int? Id, bool? Enabled);
 
     /// <summary>Empty <see cref="Mac"/> = switch priority off.</summary>
     internal sealed record PriorityRequest(string? Mac, int? OthersDownKbps, int? OthersUpKbps);

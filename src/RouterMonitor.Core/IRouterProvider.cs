@@ -52,6 +52,24 @@ public interface IRouterProvider
     /// <summary>Removes the priority device's entries (other devices are no longer held back).</summary>
     Task RemovePriorityAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>Devices whose internet access this app has blocked in the router.</summary>
+    Task<IReadOnlyList<DeviceBlock>> GetBlockedDevicesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Cuts off internet access (both directions) for the device with <paramref name="mac"/>, matched by
+    /// its current <paramref name="ipAddress"/>. Traffic inside the home network keeps working.
+    /// </summary>
+    Task BlockDeviceAsync(string mac, string ipAddress, CancellationToken cancellationToken = default);
+
+    /// <summary>Removes the block this app set up for the device.</summary>
+    Task UnblockDeviceAsync(string mac, CancellationToken cancellationToken = default);
+
+    /// <summary>The router's Wi-Fi networks (2.4 GHz, 5 GHz) with their on/off state.</summary>
+    Task<IReadOnlyList<WifiRadio>> GetWifiRadiosAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Turns the Wi-Fi network <paramref name="id"/> (see <see cref="WifiRadio.Id"/>) on or off.</summary>
+    Task SetWifiRadioEnabledAsync(int id, bool enabled, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Every flow currently in the router's connection table with its byte counters so far. Two
     /// snapshots diffed per flow give each device's current internet throughput.

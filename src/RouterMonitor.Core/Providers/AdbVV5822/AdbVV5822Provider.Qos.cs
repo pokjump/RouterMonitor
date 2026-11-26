@@ -146,7 +146,8 @@ public sealed partial class AdbVV5822Provider
         await KeepPriorityClassesLastAsync(cancellationToken);
     }
 
-    private async Task<int> EnsurePolicerAsync(string name, int kbps, CancellationToken cancellationToken)
+    /// <param name="dropAll">Drop conforming traffic too, so nothing passes (used to block a device).</param>
+    private async Task<int> EnsurePolicerAsync(string name, int kbps, CancellationToken cancellationToken, bool dropAll = false)
     {
         var listHtml = await GetQosHtmlAsync($"{QosBase}/policers", cancellationToken);
         var before = QosPageParser.ParsePolicers(listHtml);
@@ -172,7 +173,7 @@ public sealed partial class AdbVV5822Provider
             fields["cir"] = kbps.ToString();
             // Burst of ~100 ms of traffic, never below the 15 000 B the panel warns about.
             fields["cbs"] = Math.Max(30_000, kbps * 125 / 10).ToString();
-            fields["act_green"] = "null";
+            fields["act_green"] = dropAll ? "drop" : "null";
             fields["act_yellow"] = "drop";
             fields["act_red"] = "drop";
             fields["apply"] = "Zastosuj";
