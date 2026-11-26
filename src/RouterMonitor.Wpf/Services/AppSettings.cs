@@ -18,10 +18,10 @@ public sealed record AppSettings
     /// <summary>PIN the phone must enter to open the web view; generated on first run if missing.</summary>
     public string? WebPin { get; init; }
 
-    private static string AppDataDirectory => Path.Combine(
+    public static string AppDataDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RouterMonitor");
 
-    private static string SettingsPath => Path.Combine(AppDataDirectory, "settings.json");
+    public static string SettingsPath => Path.Combine(AppDataDirectory, "settings.json");
 
     public static string DatabasePath => Path.Combine(AppDataDirectory, "history.db");
 

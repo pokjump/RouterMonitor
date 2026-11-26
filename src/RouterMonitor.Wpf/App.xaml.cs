@@ -65,8 +65,10 @@ public partial class App : System.Windows.Application
 
         _polling.PollFailed += ex => _loggerFactory.CreateLogger<App>().LogError(ex, "Odpytywanie nieudane.");
 
-        // Start hidden in the tray - the window opens only when the user asks for it (tray menu/double-click).
+        // Start hidden in the tray - the window opens only when the user asks for it (tray menu/double-click, or --show).
         _polling.Start();
+        if (e.Args.Contains("--show", StringComparer.OrdinalIgnoreCase))
+            _tray.ShowWindow();
 
         await StartWebServerAsync(settings, viewModel, rateLimits);
     }
