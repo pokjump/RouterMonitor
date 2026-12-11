@@ -30,13 +30,24 @@ public sealed class RateLimitService
     private readonly Dictionary<string, string> _names = new(StringComparer.OrdinalIgnoreCase);
     private int _ipSyncRunning;
 
+    private readonly AutoPriorityRule? _autoRule;
+    private string? _autoMac;                       // MAC of the device last seen matching the rule
+    private DateTime _autoLastMatch = DateTime.UtcNow; // grace also at startup, in case the first poll is incomplete
+    private DateTime _autoRetryAfter = DateTime.MinValue;
+
     /// <summary>Raised (on a background thread) whenever the cached limits change.</summary>
     public event Action? Changed;
 
-    public RateLimitService(IRouterProvider provider, PollingService polling, ILogger<RateLimitService> logger)
+    public RateLimitService(IRouterProvider provider, PollingService polling, ILogger<RateLimitService> logger, AutoPriorityRule? autoPriority = null)
     {
         _provider = provider;
         _logger = logger;
+        _autoRule = autoPriority is { Enabled: true } r && !string.IsNullOrWhiteSpace(r.DeviceName) && !string.IsNullOrWhiteSpace(r.IpAddress)
+            ? r with { DeviceName = r.DeviceName.Trim(), IpAddress = r.IpAddress.Trim() }
+            : null;
+        if (_autoRule is not null)
+            _logger.LogInformation("Automatyczny priorytet: {Name} ({Ip}), pozostałe urządzenia max ↓ {Down} kbps, ↑ {Up} kbps.",
+                _autoRule.DeviceName, _autoRule.IpAddress, _autoRule.OthersDownloadKbps, _autoRule.OthersUploadKbps);
         polling.DataUpdated += (_, devices) => OnDevicesUpdated(devices);
     }
 
@@ -262,6 +273,7 @@ public sealed class RateLimitService
                     .ToList();
 
                 if (_priority is { OthersDownloadKbps: not null, OthersUploadKbps: not null }
+                    && !IsAutoManagedUnlocked(_priority)
                     && CurrentIpUnlocked(_priority.Mac) is { } priorityIp && priorityIp != _priority.IpAddress)
                     movedPriority = _priority;
 
@@ -289,6 +301,9 @@ public sealed class RateLimitService
                     movedPriority.Mac, movedPriority.IpAddress);
                 await SetPriorityAsync(movedPriority.Mac, movedPriority.OthersDownloadKbps!.Value, movedPriority.OthersUploadKbps!.Value);
             }
+
+            if (_limits is not null)
+                await SyncAutoPriorityAsync();
         }
         catch (Exception ex)
         {
@@ -299,6 +314,69 @@ public sealed class RateLimitService
             Interlocked.Exchange(ref _ipSyncRunning, 0);
         }
     }
+
+    /// <summary>
+    /// settings.json AutoPriority: priority on while a device with exactly that name and IP is online,
+    /// off once it has been gone for the grace period. A failed attempt is retried after 2 minutes.
+    /// </summary>
+    private async Task SyncAutoPriorityAsync()
+    {
+        var rule = _autoRule;
+        if (rule is null || DateTime.UtcNow < _autoRetryAfter)
+            return;
+
+        NetworkDevice? match;
+        bool apply = false, remove = false;
+        lock (_stateLock)
+        {
+            match = _onlineDevices.FirstOrDefault(d =>
+                d.IsConnected != false
+                && !string.IsNullOrWhiteSpace(d.MacAddress)
+                && string.Equals(d.Name?.Trim(), rule.DeviceName, StringComparison.OrdinalIgnoreCase)
+                && CleanIp(d.IpAddress) == rule.IpAddress);
+
+            if (match is not null)
+            {
+                _autoMac = match.MacAddress;
+                _autoLastMatch = DateTime.UtcNow;
+                apply = _priority is null
+                        || !string.Equals(_priority.Mac, match.MacAddress, StringComparison.OrdinalIgnoreCase)
+                        || _priority.IpAddress != rule.IpAddress
+                        || _priority.OthersDownloadKbps != rule.OthersDownloadKbps
+                        || _priority.OthersUploadKbps != rule.OthersUploadKbps;
+            }
+            else
+            {
+                remove = _priority is not null && IsAutoManagedUnlocked(_priority)
+                         && DateTime.UtcNow - _autoLastMatch >= TimeSpan.FromSeconds(Math.Max(0, rule.OfflineGraceSeconds));
+            }
+        }
+
+        try
+        {
+            if (apply)
+            {
+                _logger.LogWarning("Automatyczny priorytet: {Name} połączony ({Ip}) - włączanie priorytetu.", rule.DeviceName, rule.IpAddress);
+                await SetPriorityAsync(match!.MacAddress!, rule.OthersDownloadKbps, rule.OthersUploadKbps);
+            }
+            else if (remove)
+            {
+                _logger.LogWarning("Automatyczny priorytet: {Name} ({Ip}) rozłączony - wyłączanie priorytetu.", rule.DeviceName, rule.IpAddress);
+                await RemovePriorityAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            _autoRetryAfter = DateTime.UtcNow.AddMinutes(2);
+            _logger.LogError(ex, "Automatyczny priorytet: nie udało się {Action} priorytetu - ponowna próba za 2 min.", apply ? "włączyć" : "wyłączyć");
+        }
+    }
+
+    /// <summary>The router's priority belongs to the AutoPriority rule (its IP, or the device that matched it).</summary>
+    private bool IsAutoManagedUnlocked(DevicePriority priority) =>
+        _autoRule is not null
+        && (priority.IpAddress == _autoRule.IpAddress
+            || string.Equals(priority.Mac, _autoMac, StringComparison.OrdinalIgnoreCase));
 
     private string? CurrentIpUnlocked(string mac)
     {

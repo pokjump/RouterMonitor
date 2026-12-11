@@ -60,7 +60,7 @@ public partial class App : System.Windows.Application
         _tray = new TrayIconService(_mainWindow);
         _tray.ExitRequested += OnTrayExitRequested;
 
-        var rateLimits = new RateLimitService(_provider, _polling, _loggerFactory.CreateLogger<RateLimitService>());
+        var rateLimits = new RateLimitService(_provider, _polling, _loggerFactory.CreateLogger<RateLimitService>(), settings.AutoPriority);
         _usage = new TrafficUsageService(_provider, _loggerFactory.CreateLogger<TrafficUsageService>());
         var viewModel = new MainViewModel(_provider, _polling, _tray, rateLimits, _usage, _loggerFactory.CreateLogger<MainViewModel>());
         _mainWindow.DataContext = viewModel;

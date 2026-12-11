@@ -3,6 +3,22 @@ using System.Text.Json;
 
 namespace RouterMonitor.Wpf.Services;
 
+/// <summary>
+/// settings.json "AutoPriority": when a device named <see cref="DeviceName"/> (case ignored) is online
+/// with IP <see cref="IpAddress"/>, the others are held to the given rates; when it has been gone for
+/// <see cref="OfflineGraceSeconds"/>, the priority is removed. Both must match - e.g. a console that
+/// comes up on a 169.254.x.x address first does not get it until DHCP gives it the right one.
+/// </summary>
+public sealed record AutoPriorityRule
+{
+    public bool Enabled { get; init; } = true;
+    public string DeviceName { get; init; } = "";
+    public string IpAddress { get; init; } = "";
+    public int OthersDownloadKbps { get; init; } = 15000;
+    public int OthersUploadKbps { get; init; } = 3000;
+    public int OfflineGraceSeconds { get; init; } = 60;
+}
+
 public sealed record AppSettings
 {
     public string BaseAddress { get; init; } = "http://192.168.1.1";
@@ -17,6 +33,12 @@ public sealed record AppSettings
 
     /// <summary>PIN the phone must enter to open the web view; generated on first run if missing.</summary>
     public string? WebPin { get; init; }
+
+    /// <summary>
+    /// Optional: gives a device priority automatically while it is on the network under exactly this
+    /// name and IP, and takes it away once it disconnects. Null = off (priority only by hand).
+    /// </summary>
+    public AutoPriorityRule? AutoPriority { get; init; }
 
     public static string AppDataDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RouterMonitor");
