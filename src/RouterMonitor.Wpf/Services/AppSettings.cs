@@ -19,6 +19,44 @@ public sealed record AutoPriorityRule
     public int OfflineGraceSeconds { get; init; } = 60;
 }
 
+/// <summary>
+/// settings.json "InactiveExclusions": one entry hides matching devices from the inactive-device
+/// lists (desktop and phone), so they are never offered for deletion. Every field that is filled in
+/// must match (case ignored); empty/missing fields are ignored, and an entry with nothing filled in
+/// matches nothing. Useful for a device whose name changes after the router forgets it, but whose
+/// MAC / IP / port stays the same. <see cref="Note"/> is just a label for whoever edits the file.
+/// </summary>
+public sealed record InactiveExclusion
+{
+    public string? Note { get; init; }
+    public string? Name { get; init; }
+    public string? MacAddress { get; init; }
+    public string? IpAddress { get; init; }
+    /// <summary>Router interface, e.g. "ETH4" (matched against the device's "Połączenie" value).</summary>
+    public string? Connection { get; init; }
+
+    public bool Matches(RouterMonitor.Core.Models.NetworkDevice device)
+    {
+        var any = false;
+        return Check(Name, device.Name, ref any)
+            && Check(NormalizeMac(MacAddress), NormalizeMac(device.MacAddress), ref any)
+            && Check(IpAddress, device.IpAddress, ref any)
+            && Check(Connection, device.ConnectionType, ref any)
+            && any;
+    }
+
+    private static bool Check(string? expected, string? actual, ref bool any)
+    {
+        if (string.IsNullOrWhiteSpace(expected))
+            return true;
+        any = true;
+        return actual is not null && string.Equals(expected.Trim(), actual.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? NormalizeMac(string? mac) =>
+        mac?.Replace("-", ":").Trim();
+}
+
 public sealed record AppSettings
 {
     public string BaseAddress { get; init; } = "http://192.168.1.1";
@@ -39,6 +77,12 @@ public sealed record AppSettings
     /// name and IP, and takes it away once it disconnects. Null = off (priority only by hand).
     /// </summary>
     public AutoPriorityRule? AutoPriority { get; init; }
+
+    /// <summary>Devices never shown in the inactive-device lists (see <see cref="InactiveExclusion"/>).</summary>
+    public IReadOnlyList<InactiveExclusion> InactiveExclusions { get; init; } = [];
+
+    public bool IsExcludedFromInactive(RouterMonitor.Core.Models.NetworkDevice device) =>
+        InactiveExclusions.Any(e => e is not null && e.Matches(device));
 
     public static string AppDataDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RouterMonitor");

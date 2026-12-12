@@ -17,6 +17,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly RateLimitService _rateLimits;
     private readonly TrafficUsageService _usage;
     private readonly ILogger<MainViewModel> _logger;
+    private readonly Func<NetworkDevice, bool> _isExcludedFromInactive;
 
     [ObservableProperty] private string model = "–";
     [ObservableProperty] private string firmware = "–";
@@ -53,8 +54,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string webAccessPin = "–";
     [ObservableProperty] private string webAccessStatus = "Uruchamianie...";
 
-    public MainViewModel(IRouterProvider provider, PollingService polling, TrayIconService tray, RateLimitService rateLimits, TrafficUsageService usage, ILogger<MainViewModel> logger)
+    public MainViewModel(IRouterProvider provider, PollingService polling, TrayIconService tray, RateLimitService rateLimits, TrafficUsageService usage, Func<NetworkDevice, bool> isExcludedFromInactive, ILogger<MainViewModel> logger)
     {
+        _isExcludedFromInactive = isExcludedFromInactive;
         _usage = usage;
         _usage.Updated += OnUsageUpdated;
         _provider = provider;
@@ -229,7 +231,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             var all = await _provider.GetAllKnownDevicesAsync();
-            var inactive = all.Where(d => d.IsConnected == false).ToList();
+            var inactive = all.Where(d => d.IsConnected == false && !_isExcludedFromInactive(d)).ToList();
 
             InactiveDevices.Clear();
             foreach (var device in inactive.OrderBy(d => d.Name))
