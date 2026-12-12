@@ -62,7 +62,7 @@ public partial class App : System.Windows.Application
 
         var rateLimits = new RateLimitService(_provider, _polling, _loggerFactory.CreateLogger<RateLimitService>(), settings.AutoPriority);
         _usage = new TrafficUsageService(_provider, _loggerFactory.CreateLogger<TrafficUsageService>());
-        var viewModel = new MainViewModel(_provider, _polling, _tray, rateLimits, _usage, _loggerFactory.CreateLogger<MainViewModel>());
+        var viewModel = new MainViewModel(_provider, _polling, _tray, rateLimits, _usage, settings.IsExcludedFromInactive, _loggerFactory.CreateLogger<MainViewModel>());
         _mainWindow.DataContext = viewModel;
 
         _polling.PollFailed += ex => _loggerFactory.CreateLogger<App>().LogError(ex, "Odpytywanie nieudane.");
@@ -84,7 +84,7 @@ public partial class App : System.Windows.Application
         }
 
         var pin = settings.WebPin!;
-        _webServer = new WebServer(_provider!, _polling!, rateLimits, _usage!, settings.WebServerPort, pin, _loggerFactory!.CreateLogger<WebServer>());
+        _webServer = new WebServer(_provider!, _polling!, rateLimits, _usage!, settings.WebServerPort, pin, settings.IsExcludedFromInactive, _loggerFactory!.CreateLogger<WebServer>());
         try
         {
             await _webServer.StartAsync();

@@ -29,6 +29,7 @@ public sealed class WebServer : IAsyncDisposable
     private readonly PollingService _polling;
     private readonly RateLimitService _rateLimits;
     private readonly TrafficUsageService _usage;
+    private readonly Func<NetworkDevice, bool> _isExcludedFromInactive;
     private readonly ILogger<WebServer> _logger;
     private readonly int _port;
     private readonly string _pin;
@@ -47,8 +48,9 @@ public sealed class WebServer : IAsyncDisposable
 
     private WebApplication? _app;
 
-    public WebServer(IRouterProvider provider, PollingService polling, RateLimitService rateLimits, TrafficUsageService usage, int port, string pin, ILogger<WebServer> logger)
+    public WebServer(IRouterProvider provider, PollingService polling, RateLimitService rateLimits, TrafficUsageService usage, int port, string pin, Func<NetworkDevice, bool> isExcludedFromInactive, ILogger<WebServer> logger)
     {
+        _isExcludedFromInactive = isExcludedFromInactive;
         _provider = provider;
         _polling = polling;
         _rateLimits = rateLimits;
@@ -187,7 +189,7 @@ public sealed class WebServer : IAsyncDisposable
             {
                 var all = await _provider.GetAllKnownDevicesAsync(ct);
                 var inactive = all
-                    .Where(d => d.IsConnected == false && d.HostId is not null)
+                    .Where(d => d.IsConnected == false && d.HostId is not null && !_isExcludedFromInactive(d))
                     .OrderBy(d => d.Name)
                     .Select(ToDto);
                 return Results.Json(inactive);
