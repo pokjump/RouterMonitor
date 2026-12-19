@@ -228,7 +228,7 @@
                                 <TextBlock Text="Odśwież" Margin="7,0,0,0" />
                             </StackPanel>
                         </Button>
-                        <Button Margin="8,0,0,0" Click="OnOpenSettings" ToolTip="Otwórz plik ustawień (settings.json) – zmiany działają po ponownym uruchomieniu">
+                        <Button Margin="8,0,0,0" Click="OnOpenSettings" ToolTip="Ustawienia programu – zmiany działają od razu po zapisaniu">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE713;" Style="{StaticResource Icon}" FontSize="12" />
                                 <TextBlock Text="Ustawienia" Margin="7,0,0,0" />

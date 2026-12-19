@@ -31,7 +31,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
-        SourceInitialized += (_, _) => ApplyDarkTitleBar();
+        SourceInitialized += (_, _) => ApplyDarkTitleBar(this);
         DetailArea.SizeChanged += (_, _) => UpdateAdaptiveColumns();
         // Per-device speeds are only measured while someone looks at them.
         IsVisibleChanged += (_, _) => UpdateUsageDemand();
@@ -125,7 +125,12 @@ public partial class MainWindow : Window
 
     // ---- Toolbar / management actions ----
 
-    private void OnOpenSettings(object sender, RoutedEventArgs e) => OpenShell(AppSettings.SettingsPath);
+    private void OnOpenSettings(object sender, RoutedEventArgs e)
+    {
+        var settings = ((App)System.Windows.Application.Current).Settings;
+        var window = new SettingsWindow(settings, _vm?.Devices.ToList() ?? []) { Owner = this };
+        window.ShowDialog();
+    }
 
     private void OnOpenDataFolder(object sender, RoutedEventArgs e) => OpenShell(AppSettings.AppDataDirectory);
 
@@ -207,9 +212,9 @@ public partial class MainWindow : Window
     private const int DwmwaUseImmersiveDarkMode = 20;
     private const int DwmwaCaptionColor = 35;
 
-    private void ApplyDarkTitleBar()
+    internal static void ApplyDarkTitleBar(Window window)
     {
-        var hwnd = new WindowInteropHelper(this).Handle;
+        var hwnd = new WindowInteropHelper(window).Handle;
         var on = 1;
         DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref on, sizeof(int));
         var caption = 0x00231D1C; // COLORREF (0x00BBGGRR) of the sidebar color #1C1D23

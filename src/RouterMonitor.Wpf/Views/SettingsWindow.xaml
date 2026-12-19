@@ -1,0 +1,399 @@
+<Window x:Class="RouterMonitor.Wpf.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Ustawienia – Router Monitor" Height="760" Width="760" MinHeight="480" MinWidth="620"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{StaticResource Brush.Window}"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+
+    <Window.Resources>
+        <!-- Text field in a rounded glass box -->
+        <Style x:Key="Field" TargetType="TextBox" BasedOn="{StaticResource PillTextBox}">
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Box" Background="#0FFFFFFF" BorderBrush="{StaticResource Brush.GlassBorder}"
+                                BorderThickness="1" CornerRadius="8" Padding="10,0">
+                            <ScrollViewer x:Name="PART_ContentHost" Background="Transparent" Focusable="False" VerticalAlignment="Center"
+                                          HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Brush.Accent}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="PasswordField" TargetType="PasswordBox">
+            <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
+            <Setter Property="CaretBrush" Value="{StaticResource Brush.TextPrimary}" />
+            <Setter Property="SelectionBrush" Value="{StaticResource Brush.Accent}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="PasswordBox">
+                        <Border x:Name="Box" Background="#0FFFFFFF" BorderBrush="{StaticResource Brush.GlassBorder}"
+                                BorderThickness="1" CornerRadius="8" Padding="10,0">
+                            <ScrollViewer x:Name="PART_ContentHost" Background="Transparent" Focusable="False" VerticalAlignment="Center"
+                                          HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Brush.Accent}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Label" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{StaticResource Brush.TextSecondary}" />
+            <Setter Property="Margin" Value="0,0,0,5" />
+        </Style>
+        <Style x:Key="Section" TargetType="Border" BasedOn="{StaticResource GlassCard}">
+            <Setter Property="Margin" Value="0,14,0,0" />
+            <Setter Property="Padding" Value="18,16" />
+        </Style>
+        <Style x:Key="SectionIcon" TargetType="Border">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="CornerRadius" Value="15" />
+            <Setter Property="Margin" Value="0,0,12,0" />
+        </Style>
+        <Style x:Key="PickerItem" TargetType="Button" BasedOn="{StaticResource GlassButton}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="Hover" Background="White" Opacity="0" CornerRadius="6" />
+                            <ContentPresenter HorizontalAlignment="Stretch" Margin="{TemplateBinding Padding}" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Hover" Property="Opacity" Value="0.08" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <!-- Footer -->
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource Brush.Sidebar}" BorderBrush="{StaticResource Brush.Divider}"
+                BorderThickness="0,1,0,0" Padding="24,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="StatusText" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource Brush.TextSecondary}"
+                               Text="Zmiany zaczynają działać od razu po zapisaniu – bez ponownego uruchamiania." />
+                    <TextBlock FontSize="11.5" Margin="0,3,0,0">
+                        <Hyperlink Click="OnOpenJson" Foreground="{StaticResource Brush.TextTertiary}">Otwórz plik settings.json (zaawansowane)</Hyperlink>
+                    </TextBlock>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="16,0,0,0">
+                    <Button Content="Anuluj" IsCancel="True" Click="OnCancel" MinWidth="90" />
+                    <Button x:Name="SaveButton" Content="Zapisz" IsDefault="True" Click="OnSave" Margin="8,0,0,0" MinWidth="110"
+                            Style="{StaticResource ProminentButton}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <StackPanel Margin="24,18,24,24">
+                <TextBlock Text="Ustawienia" Style="{StaticResource PageTitle}" />
+                <TextBlock Text="Połączenie z routerem, dostęp z telefonu, automatyczny priorytet i ukryte urządzenia" Style="{StaticResource PageSubtitle}" />
+
+                <!-- ============ Router ============ -->
+                <Border Style="{StaticResource Section}">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                            <Border Style="{StaticResource SectionIcon}" Background="#330A84FF">
+                                <TextBlock Text="&#xE968;" Style="{StaticResource Icon}" FontSize="14" Foreground="{StaticResource Brush.Accent}" />
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Router" Style="{StaticResource Headline}" />
+                                <TextBlock Text="Adres panelu routera i dane logowania" Style="{StaticResource Caption}" />
+                            </StackPanel>
+                        </StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="2*" />
+                                <ColumnDefinition Width="14" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="12" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Adres routera" Style="{StaticResource Label}" />
+                                <TextBox x:Name="BaseAddressBox" Style="{StaticResource Field}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Odświeżanie co (sekund)" Style="{StaticResource Label}" />
+                                <TextBox x:Name="PollIntervalBox" Style="{StaticResource Field}" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="2">
+                                <TextBlock Text="Użytkownik" Style="{StaticResource Label}" />
+                                <TextBox x:Name="UsernameBox" Style="{StaticResource Field}" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="2" Grid.Column="2">
+                                <TextBlock Text="Hasło" Style="{StaticResource Label}" />
+                                <Grid>
+                                    <PasswordBox x:Name="PasswordBox" Style="{StaticResource PasswordField}" Padding="0,0,30,0" />
+                                    <TextBox x:Name="PasswordPlainBox" Style="{StaticResource Field}" Visibility="Collapsed" />
+                                    <Button x:Name="ShowPasswordButton" Style="{StaticResource IconButton}" HorizontalAlignment="Right" Margin="0,0,4,0"
+                                            Click="OnTogglePassword" ToolTip="Pokaż / ukryj hasło">
+                                        <TextBlock Text="&#xE7B3;" Style="{StaticResource Icon}" FontSize="12" />
+                                    </Button>
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- ============ Phone access ============ -->
+                <Border Style="{StaticResource Section}">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource SectionIcon}" Background="#3330D158">
+                                    <TextBlock Text="&#xE8EA;" Style="{StaticResource Icon}" FontSize="14" Foreground="{StaticResource Brush.Success}" />
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Dostęp z telefonu" Style="{StaticResource Headline}" />
+                                    <TextBlock Text="Strona dla telefonu w tej samej sieci Wi-Fi, chroniona PIN-em" Style="{StaticResource Caption}" />
+                                </StackPanel>
+                            </StackPanel>
+                            <CheckBox x:Name="WebEnabledBox" Grid.Column="1" Content="Włączony" VerticalAlignment="Center" />
+                        </Grid>
+                        <Grid IsEnabled="{Binding IsChecked, ElementName=WebEnabledBox}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="14" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Port" Style="{StaticResource Label}" />
+                                <TextBox x:Name="WebPortBox" Style="{StaticResource Field}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="PIN (4–10 cyfr)" Style="{StaticResource Label}" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="WebPinBox" Style="{StaticResource Field}" FontFamily="{StaticResource Font.Mono}" />
+                                    <Button Grid.Column="1" Margin="8,0,0,0" Click="OnNewPin" ToolTip="Wylosuj nowy 6-cyfrowy PIN">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE8EE;" Style="{StaticResource Icon}" FontSize="12" />
+                                            <TextBlock Text="Nowy" Margin="7,0,0,0" />
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- ============ Auto priority ============ -->
+                <Border Style="{StaticResource Section}">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource SectionIcon}" Background="#33FF9F0A">
+                                    <TextBlock Text="&#xE945;" Style="{StaticResource Icon}" FontSize="14" Foreground="{StaticResource Brush.Orange}" />
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Automatyczny priorytet" Style="{StaticResource Headline}" />
+                                    <TextBlock Style="{StaticResource Caption}" MaxWidth="440" HorizontalAlignment="Left"
+                                               Text="Gdy to urządzenie jest w sieci pod tą nazwą i tym IP, pozostałe dostają limity poniżej. Po jego rozłączeniu limity znikają." />
+                                </StackPanel>
+                            </StackPanel>
+                            <CheckBox x:Name="AutoEnabledBox" Grid.Column="1" Content="Włączony" VerticalAlignment="Center" />
+                        </Grid>
+                        <Grid IsEnabled="{Binding IsChecked, ElementName=AutoEnabledBox}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="14" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="14" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="12" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Nazwa urządzenia" Style="{StaticResource Label}" />
+                                <TextBox x:Name="AutoNameBox" Style="{StaticResource Field}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Adres IP" Style="{StaticResource Label}" />
+                                <TextBox x:Name="AutoIpBox" Style="{StaticResource Field}" FontFamily="{StaticResource Font.Mono}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="4" VerticalAlignment="Bottom">
+                                <Button x:Name="PickDeviceButton" Click="OnPickDevice" MinHeight="32" ToolTip="Wpisz nazwę i IP urządzenia, które jest teraz w sieci">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE703;" Style="{StaticResource Icon}" FontSize="12" />
+                                        <TextBlock Text="Wybierz z sieci" Margin="7,0,0,0" />
+                                    </StackPanel>
+                                </Button>
+                                <Popup x:Name="DevicePicker" PlacementTarget="{Binding ElementName=PickDeviceButton}" Placement="Bottom"
+                                       StaysOpen="False" AllowsTransparency="True" HorizontalOffset="-200" VerticalOffset="6">
+                                    <Border Background="#2C2C32" BorderBrush="{StaticResource Brush.GlassBorder}" BorderThickness="1"
+                                            CornerRadius="10" Padding="4" Width="360" MaxHeight="340">
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                            <StackPanel>
+                                                <TextBlock x:Name="DevicePickerEmpty" Text="Brak podłączonych urządzeń (router jeszcze nie odpowiedział)."
+                                                           Style="{StaticResource Caption}" Margin="10,8" Visibility="Collapsed" />
+                                                <ItemsControl x:Name="DevicePickerList">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Button Style="{StaticResource PickerItem}" Click="OnDevicePicked" Tag="{Binding}">
+                                                                <Grid>
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="*" />
+                                                                        <ColumnDefinition Width="Auto" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <TextBlock Text="{Binding Name}" FontSize="13" TextTrimming="CharacterEllipsis" />
+                                                                    <TextBlock Grid.Column="1" Text="{Binding IpAddress}" Style="{StaticResource MonoChip}"
+                                                                               Foreground="{StaticResource Brush.TextSecondary}" Margin="10,0,0,0" />
+                                                                </Grid>
+                                                            </Button>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                        </ScrollViewer>
+                                    </Border>
+                                </Popup>
+                            </StackPanel>
+
+                            <Grid Grid.Row="2" Grid.ColumnSpan="5">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="14" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="14" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Pobieranie pozostałych (Mb/s)" Style="{StaticResource Label}" />
+                                    <TextBox x:Name="AutoDownBox" Style="{StaticResource Field}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Wysyłanie pozostałych (Mb/s)" Style="{StaticResource Label}" />
+                                    <TextBox x:Name="AutoUpBox" Style="{StaticResource Field}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock Text="Zdejmij limity po (s)" Style="{StaticResource Label}" />
+                                    <TextBox x:Name="AutoGraceBox" Style="{StaticResource Field}" />
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- ============ Inactive exclusions ============ -->
+                <Border Style="{StaticResource Section}">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource SectionIcon}" Background="#33BF5AF2">
+                                    <TextBlock Text="&#xED1A;" Style="{StaticResource Icon}" FontSize="14" Foreground="{StaticResource Brush.Purple}" />
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Ukryte z listy nieaktywnych" Style="{StaticResource Headline}" />
+                                    <TextBlock Style="{StaticResource Caption}" MaxWidth="440" HorizontalAlignment="Left"
+                                               Text="Pasujące urządzenia nie pojawią się wśród nieaktywnych, więc nie da się ich przypadkiem usunąć. Muszą zgadzać się wszystkie wypełnione pola." />
+                                </StackPanel>
+                            </StackPanel>
+                            <Button Grid.Column="1" Click="OnAddExclusion" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="12" />
+                                    <TextBlock Text="Dodaj" Margin="7,0,0,0" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+
+                        <Grid Margin="0,0,40,5">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.1*" />
+                                <ColumnDefinition Width="1.1*" />
+                                <ColumnDefinition Width="1.6*" />
+                                <ColumnDefinition Width="1*" />
+                                <ColumnDefinition Width="0.7*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Opis" Style="{StaticResource Label}" />
+                            <TextBlock Grid.Column="1" Text="Nazwa" Style="{StaticResource Label}" Margin="8,0,0,5" />
+                            <TextBlock Grid.Column="2" Text="MAC" Style="{StaticResource Label}" Margin="8,0,0,5" />
+                            <TextBlock Grid.Column="3" Text="IP" Style="{StaticResource Label}" Margin="8,0,0,5" />
+                            <TextBlock Grid.Column="4" Text="Port" Style="{StaticResource Label}" Margin="8,0,0,5" />
+                        </Grid>
+                        <ItemsControl x:Name="ExclusionsList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="1.1*" />
+                                            <ColumnDefinition Width="1.1*" />
+                                            <ColumnDefinition Width="1.6*" />
+                                            <ColumnDefinition Width="1*" />
+                                            <ColumnDefinition Width="0.7*" />
+                                            <ColumnDefinition Width="40" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Text="{Binding Note, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}" />
+                                        <TextBox Grid.Column="1" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}" Margin="8,0,0,0" />
+                                        <TextBox Grid.Column="2" Text="{Binding MacAddress, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}" Margin="8,0,0,0"
+                                                 FontFamily="{StaticResource Font.Mono}" FontSize="12" />
+                                        <TextBox Grid.Column="3" Text="{Binding IpAddress, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}" Margin="8,0,0,0"
+                                                 FontFamily="{StaticResource Font.Mono}" FontSize="12" />
+                                        <TextBox Grid.Column="4" Text="{Binding Connection, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}" Margin="8,0,0,0" />
+                                        <Button Grid.Column="5" Style="{StaticResource IconButton}" HorizontalAlignment="Right" Click="OnRemoveExclusion"
+                                                Tag="{Binding}" ToolTip="Usuń ten wpis">
+                                            <TextBlock Text="&#xE74D;" Style="{StaticResource Icon}" FontSize="13" Foreground="{StaticResource Brush.Danger}" />
+                                        </Button>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock x:Name="ExclusionsEmpty" Text="Brak wpisów – wszystkie nieaktywne urządzenia są widoczne." Style="{StaticResource Caption}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

@@ -84,8 +84,12 @@ public sealed record AppSettings
     public bool IsExcludedFromInactive(RouterMonitor.Core.Models.NetworkDevice device) =>
         InactiveExclusions.Any(e => e is not null && e.Matches(device));
 
-    public static string AppDataDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RouterMonitor");
+    public static string AppDataDirectory { get; } =
+#if DEBUG
+        // Lets a Debug build be tried against a throwaway folder instead of the real settings/history.
+        Environment.GetEnvironmentVariable("ROUTERMONITOR_DATA_DIR") is { Length: > 0 } testDir ? testDir :
+#endif
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RouterMonitor");
 
     public static string SettingsPath => Path.Combine(AppDataDirectory, "settings.json");
 
@@ -129,7 +133,25 @@ public sealed record AppSettings
         return updated;
     }
 
-    private static string GeneratePin() =>
+    /// <summary>
+    /// Writes these settings to settings.json (via a temp file, so a failed write never leaves a
+    /// half-written file). Throws IOException/UnauthorizedAccessException if it cannot be written.
+    /// </summary>
+    public void Save()
+    {
+        Directory.CreateDirectory(AppDataDirectory);
+        var json = JsonSerializer.Serialize(this, new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            // Keep Polish letters readable for anyone who still opens the file by hand.
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        });
+        var temp = SettingsPath + ".tmp";
+        File.WriteAllText(temp, json);
+        File.Move(temp, SettingsPath, overwrite: true);
+    }
+
+    public static string GeneratePin() =>
         System.Security.Cryptography.RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
 
     private static void TrySave(AppSettings defaults)
